@@ -182,6 +182,7 @@ class DateTimePicker {
         this.selectedDate = isNaN(initialDate.getTime()) ? new Date() : initialDate;
         if (this.settings.dateOnly) {
             this.clearTime(this.selectedDate);
+            this.fractionalSeconds = '000000000';
         }
 
         // Placeholder for the container, which will be initialized in `init`
@@ -263,17 +264,30 @@ class DateTimePicker {
     resolveInitialDate(element) {
         const explicitInitial = this.parseDateLike(this.settings.initialValue);
         if (explicitInitial) {
+            this.setFractionalSecondsFromValue(this.settings.initialValue, explicitInitial);
             return explicitInitial;
         }
 
         if (this.settings.mode === 'input' && element instanceof HTMLInputElement) {
             const fromInput = this.parseDateLike(element.value);
             if (fromInput) {
+                this.setFractionalSecondsFromValue(element.value, fromInput);
                 return fromInput;
             }
         }
 
-        return new Date();
+        const now = new Date();
+        this.setFractionalSecondsFromValue(now, now);
+        return now;
+    }
+
+    setFractionalSecondsFromValue(value, date) {
+        const match = typeof value === 'string'
+            ? value.trim().match(/[T\s]\d{2}:\d{2}:\d{2}\.(\d{1,9})(?:Z|[+-]\d{2}(?::?\d{2})?)?$/i)
+            : null;
+        this.fractionalSeconds = match
+            ? match[1].padEnd(9, '0')
+            : String(date.getMilliseconds()).padStart(3, '0') + '000000';
     }
 
     parseDateLike(value) {
@@ -942,8 +956,10 @@ class DateTimePicker {
         if (this.settings.nowSetsTime) {
             // Copy the full instant, then optionally strip the time for date-only mode.
             this.selectedDate = new Date(now);
+            this.setFractionalSecondsFromValue(now, now);
             if (this.settings.dateOnly) {
                 this.clearTime(this.selectedDate);
+                this.fractionalSeconds = '000000000';
             }
         } else {
             // Only move to today's calendar day, preserving the current time-of-day.
@@ -1017,12 +1033,15 @@ class DateTimePicker {
             return;
         }
 
+        if (this.triggerElement.value === this.lastRenderedInputValue) return;
+
         const parsed = this.parseDateLike(this.triggerElement.value);
         if (!parsed) {
             return;
         }
 
         this.selectedDate = new Date(parsed);
+        this.setFractionalSecondsFromValue(this.triggerElement.value, parsed);
         this.syncSlidersFromDate();
         this.populateYearDropdown();
 
@@ -1098,7 +1117,7 @@ class DateTimePicker {
             this.secondsSlider.value = useUTC ? date.getUTCSeconds() : date.getSeconds();
         }
         if (this.nanosecondsSlider) {
-            this.nanosecondsSlider.value = date.getMilliseconds() * 1e6;
+            this.nanosecondsSlider.value = Number(this.fractionalSeconds);
         }
     }
 
@@ -1190,7 +1209,7 @@ class DateTimePicker {
         this.renderCalendar();
         this.updateSelectedDatetime();
 
-        if (this.settings.onSelect) this.settings.onSelect(new Date(this.selectedDate));
+        if (this.settings.onSelect) this.settings.onSelect(new Date(this.selectedDate), this.getFractionalSeconds());
     }
 
     updateCalendarDate() {
@@ -1244,6 +1263,7 @@ class DateTimePicker {
 
         if (this.settings.dateOnly) {
             this.clearTime(date);
+            this.fractionalSeconds = '000000000';
             const dateString = this.toDateKey(date);
             this.selectedDate = new Date(date);
 
@@ -1253,14 +1273,18 @@ class DateTimePicker {
 
             if (this.settings.mode === 'input') {
                 this.triggerElement.value = dateString;
+                this.lastRenderedInputValue = this.triggerElement.value;
             }
 
-            if (this.settings.onChange) this.settings.onChange(new Date(date));
+            if (this.settings.onChange) this.settings.onChange(new Date(date), this.getFractionalSeconds());
             this.updateAllSliderValues();
             return;
         }
 
         const useUTC = this.utcToggle ? this.utcToggle.checked : !!this.settings.defaultToUTC;
+        if (this.nanosecondsSlider) {
+            this.fractionalSeconds = String(this.nanosecondsSlider.value).padStart(9, '0');
+        }
         if (useUTC) {
             if (this.hoursSlider)       date.setUTCHours(this.hoursSlider.value);
             if (this.minutesSlider)     date.setUTCMinutes(this.minutesSlider.value);
@@ -1289,9 +1313,10 @@ class DateTimePicker {
 
         if (this.settings.mode === 'input') {
             this.triggerElement.value = datetimeString;
+            this.lastRenderedInputValue = this.triggerElement.value;
         }
 
-        if (this.settings.onChange) this.settings.onChange(date);
+        if (this.settings.onChange) this.settings.onChange(date, this.getFractionalSeconds());
         this.updateAllSliderValues();
     }
 
@@ -1364,13 +1389,23 @@ class DateTimePicker {
         return new Date(this.selectedDate);
     }
 
-    setDate(date) {
+    getFractionalSeconds() {
+        return this.fractionalSeconds;
+    }
+
+    setDate(date, fractionalSeconds) {
         const parsed = this.parseDateLike(date);
         if (!parsed) return false;
+        if (fractionalSeconds !== undefined &&
+            (typeof fractionalSeconds !== 'string' || !/^\d{9}$/.test(fractionalSeconds) ||
+             Number(fractionalSeconds.slice(0, 3)) !== parsed.getMilliseconds())) return false;
 
         this.selectedDate = new Date(parsed);
+        this.setFractionalSecondsFromValue(date, parsed);
+        if (fractionalSeconds !== undefined) this.fractionalSeconds = fractionalSeconds;
         if (this.settings.dateOnly) {
             this.clearTime(this.selectedDate);
+            this.fractionalSeconds = '000000000';
         }
         this.syncSlidersFromDate();
         this.populateYearDropdown();
@@ -1445,7 +1480,7 @@ class DateTimePicker {
             return false;
         }
 
-        toPicker.setDate(fromPicker.getSelectedDate());
+        if (!toPicker.setDate(fromPicker.getSelectedDate(), fromPicker.getFractionalSeconds())) return false;
         const toElement = document.getElementById(toId);
         if (toElement) {
             toElement.dispatchEvent(new Event('input', { bubbles: true }));

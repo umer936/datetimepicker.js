@@ -25,6 +25,7 @@
   },
   "scripts": {
     "build": "node -e \"require('fs').mkdirSync('dist', { recursive: true })\" && npx esbuild datetimepicker.js --minify --outfile=dist/datetimepicker.min.js && npx esbuild datetimepicker.css --minify --outfile=dist/datetimepicker.min.css",
+    "test": "node --test tests/*.test.js",
     "prepublishOnly": "npm run build"
   },
   "license": "MIT",

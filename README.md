@@ -350,8 +350,8 @@ This mode shows the picker when you click a button.
 | `themeClass`           | `string \| string[]`     | `''`                  | Optional CSS preset class(es), e.g. `dtp-theme-bootstrap`, `dtp-theme-dark`.                                           |
 | `theme`                | `object \| null`         | `null`                | Mapped theme overrides (friendly keys like `primaryColor`, `dowBackgroundColor`).                                      |
 | `themeVariables`       | `object \| null`         | `null`                | Raw CSS variable overrides (`--dtp-*`), applied last and highest priority.                                             |
-| `onSelect`             | `function \| null`       | `null`                | Called with selected `Date` when a day is picked.                                                                      |
-| `onChange`             | `function \| null`       | `null`                | Called with current `Date` when date/time changes.                                                                     |
+| `onSelect`             | `function \| null`       | `null`                | Called with selected `Date` and fractional-seconds string when a day is picked.                                        |
+| `onChange`             | `function \| null`       | `null`                | Called with current `Date` and fractional-seconds string when date/time changes.                                       |
 | `onInvalidSelect`      | `function \| null`       | `null`                | Called with `{ date, reason, cell }` when a locked date is clicked.                                                    |
 
 ## Example
@@ -393,6 +393,14 @@ This mode shows the picker when you click a button.
 ### Available Methods
 
 - Instantiate directly: **`new DateTimePicker(element, options)`**.
+- `picker.getSelectedDate()` returns a copy of the selected JavaScript `Date`.
+- `picker.getFractionalSeconds()` returns the fractional second as exactly nine digits, without a decimal point.
+- `picker.setDate(value)` accepts a `Date`, timestamp, or parseable date string and returns `true` on success. ISO-style date/time strings with one to nine fractional digits retain those digits. A `Date` or timestamp supplies only milliseconds; remaining digits are zero.
+- `picker.setDate(date, fractionalSeconds)` also accepts a nine-digit fractional-seconds string. Its first three digits must match the parsed date's milliseconds; invalid input returns `false` without changing the selection. This supports transferring the result of `getSelectedDate()` and `getFractionalSeconds()` together.
+
+The second argument to `onChange` and `onSelect` is the same nine-digit string. For example, `2026-01-02T03:04:05.123456Z` yields a `Date` with `123` milliseconds and the string `'123456000'`. JavaScript `Date` itself cannot represent the remaining digits. Calendar, time, and timezone changes preserve the fraction; the nanoseconds slider replaces it. Setting a new value replaces the fraction, and date-only mode clears it. "Now" preserves the fraction when changing only the day, or replaces it with the current milliseconds followed by zeros when `nowSetsTime` is enabled. `copyDateTime` transfers both components.
+
+Existing formatted input/display output is unchanged and may omit fractional digits; use the accessor or callback argument for lossless precision. Precision is limited to nanoseconds, and negative or extended-hour times are not supported.
 
 ### Styles and Layout
 
