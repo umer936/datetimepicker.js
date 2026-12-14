@@ -1086,7 +1086,8 @@ class DateTimePicker {
 
         if (this.settings.closeOnClickOutside && this.settings.mode !== 'inline') {
             this.boundHandleDocumentClick = (e) => this.handleDocumentClick(e);
-            document.addEventListener('click', this.boundHandleDocumentClick);
+            // Capture runs before picker handlers redraw the calendar or triggers stop propagation.
+            document.addEventListener('click', this.boundHandleDocumentClick, true);
         }
 
         if (this.settings.timeOnly) {
@@ -1164,7 +1165,12 @@ class DateTimePicker {
         if (!this.isPickerVisible()) return;
 
         const clickTarget = event.target;
-        if (this.container.contains(clickTarget) || this.triggerElement.contains(clickTarget)) {
+        // The event path is fixed at dispatch, so it still contains the picker after a
+        // handler (such as a day selection) re-renders and detaches the clicked element.
+        const path = typeof event.composedPath === 'function' ? event.composedPath() : [];
+        if (path.length) {
+            if (path.includes(this.container) || path.includes(this.triggerElement)) return;
+        } else if (this.container.contains(clickTarget) || this.triggerElement.contains(clickTarget)) {
             return;
         }
 
@@ -1947,7 +1953,7 @@ class DateTimePicker {
             this.portalDialog.removeEventListener('hidden.bs.modal', this.boundPortalDialogHidden);
         }
         if (this.boundHandleDocumentClick) {
-            document.removeEventListener('click', this.boundHandleDocumentClick);
+            document.removeEventListener('click', this.boundHandleDocumentClick, true);
         }
         if (this.triggerElement && this.boundHandleTriggerClick) {
             this.triggerElement.removeEventListener('click', this.boundHandleTriggerClick);

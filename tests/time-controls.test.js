@@ -507,3 +507,60 @@ test('zoned Date preserves years before 100', () => {
     assert.equal(picker.getZonedDate().toISOString(), '0099-01-01T21:34:05.123Z');
     window.close();
 });
+
+test('picker stays open after a redrawn day click and closes only on outside clicks', () => {
+    for (const portal of [false, true]) {
+        for (const dateOnly of [false, true]) {
+            const dom = new JSDOM('<!doctype html><div class="host"><input id="a"><input id="b"></div><p id="outside">x</p>', { runScripts: 'outside-only' });
+            const { window } = dom;
+            window.eval(`${source}\nwindow.Picker = DateTimePicker;`);
+            const doc = window.document;
+            const [a, b] = [doc.querySelector('#a'), doc.querySelector('#b')];
+            a.value = dateOnly ? '2025-01-02' : '2025-01-02 03:04:05.123456';
+            const options = { mode: 'input', dateOnly, fractionalDigits: dateOnly ? 0 : 6, showFractionSliderValues: false };
+            if (portal) options.appendTo = doc.body;
+            const first = new window.Picker(a, options);
+            const second = new window.Picker(b, { mode: 'input', ...(portal ? { appendTo: doc.body } : {}) });
+            const click = element => element.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
+            const label = `${portal ? 'portal' : 'in-flow'} ${dateOnly ? 'date-only' : 'datetime'}`;
+            click(a);
+            assert.equal(first.isPickerVisible(), true, label);
+            const day = first.calendar.querySelector('.day-cell[data-date="2025-01-15"]');
+            click(day);
+            assert.equal(day.isConnected, false, `${label}: calendar was redrawn`);
+            assert.equal(first.isPickerVisible(), true, `${label}: day click keeps picker open`);
+            assert.ok(a.value.startsWith('2025-01-15'), a.value);
+            if (!dateOnly) {
+                const hours = first.container.querySelector('[data-dtp-unit="hours"]');
+                hours.value = '7';
+                hours.dispatchEvent(new window.Event('input', { bubbles: true }));
+                click(hours);
+                assert.equal(first.isPickerVisible(), true);
+                assert.equal(a.value, '2025-01-15 07:04:05.123456');
+                assert.equal(first.getFractionalSeconds(), '123456000');
+            }
+            const next = first.calendar.querySelector('.day-cell[data-date="2025-01-16"]');
+            next.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+            assert.ok(a.value.startsWith('2025-01-16'), `${label}: keyboard selection`);
+            click(first.calendar.querySelector('.day-cell[data-date="2025-01-17"]'));
+            assert.equal(first.isPickerVisible(), true);
+            click(b);
+            assert.equal(first.isPickerVisible(), false, `${label}: another picker trigger closes`);
+            assert.equal(second.isPickerVisible(), true);
+            click(a);
+            assert.equal(second.isPickerVisible(), false);
+            assert.equal(first.isPickerVisible(), true);
+            const detached = doc.createElement('span');
+            doc.querySelector('#outside').appendChild(detached);
+            detached.addEventListener('click', () => detached.remove());
+            click(detached);
+            assert.equal(first.isPickerVisible(), false, `${label}: detached outside target still closes`);
+            click(a);
+            click(doc.querySelector('#outside'));
+            assert.equal(first.isPickerVisible(), false, `${label}: outside click closes`);
+            first.destroy();
+            second.destroy();
+            window.close();
+        }
+    }
+});

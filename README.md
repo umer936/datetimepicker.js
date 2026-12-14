@@ -391,7 +391,7 @@ This mode shows the picker when you click a button.
 | `showSelectedDatetime` | `boolean`                | `true`                | Show/hide readonly datetime display input.                                                                             |
 | `showNowButton`        | `boolean`                | `true`                | Show/hide the "Now" button.                                                                                            |
 | `showCloseButton`      | `boolean`                | `true`                | Show/hide the "Close" button.                                                                                          |
-| `closeOnClickOutside`  | `boolean`                | `true`                | In `input`/`button` modes, close the picker when clicking outside it. Forced `true` when `showCloseButton` is `false`. |
+| `closeOnClickOutside`  | `boolean`                | `true`                | In `input`/`button` modes, close the picker when clicking outside it (including another picker's trigger). Selecting a day or using the time controls keeps it open. Forced `true` when `showCloseButton` is `false`. |
 | `sliders`              | `string[]`               | `['hours','minutes']` | Units `hours`, `minutes`, `seconds`, `nanoseconds`; `timeOnly` defaults to hours, minutes and seconds.                   |
 | `nowSetsTime`          | `boolean`                | `false`               | In date modes, if true "Now" sets date + time; otherwise date only. Time-only always sets the current clock time.      |
 | `datetimeLabel`        | `string \| undefined`    | `undefined`           | Label beside the selected datetime field.                                                                              |
