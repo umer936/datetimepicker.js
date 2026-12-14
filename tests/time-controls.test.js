@@ -260,6 +260,34 @@ test('fractional unit controls enforce every precision and retain hidden digits'
     }
 });
 
+test('showFractionSliderValues controls fractional readouts without changing fraction output', () => {
+    for (const show of [undefined, false]) {
+        for (let digits = 1; digits <= 9; digits++) {
+            const options = { defaultToUTC: true, fractionalDigits: digits, initialValue: '2026-01-02T03:04:05.123456789Z' };
+            if (show !== undefined) options.showFractionSliderValues = show;
+            const { window, input, picker, unit, change } = setup(options);
+            const names = ['milliseconds', 'microseconds', 'nanosecondDigits'].slice(0, Math.ceil(digits / 3));
+            for (const name of names) {
+                const row = unit(name).closest('.dtp-slider-row');
+                const readout = picker.container.querySelector(`[data-dtp-value="${name}"]`);
+                assert.equal(readout === null, show === false, `${digits}: ${name} readout`);
+                assert.equal(row.classList.contains('dtp-slider-row--no-value'), show === false);
+            }
+            assert.equal(picker.container.querySelector('[data-dtp-value="hours"]'), null);
+            const last = names.length - 1;
+            const step = Number(unit(names[last]).step);
+            change(names[last], String(step * 2));
+            const expected = String(step * 2).padStart(3, '0');
+            assert.equal(picker.getFractionalSeconds().slice(last * 3, last * 3 + 3), expected);
+            assert.equal(picker.getFractionalSeconds().slice(0, last * 3), '123456789'.slice(0, last * 3));
+            assert.ok(input.value.includes(`.${(picker.getFractionalSeconds()).slice(0, digits)}`), input.value);
+            const readout = picker.container.querySelector(`[data-dtp-value="${names[last]}"]`);
+            if (show !== false) assert.equal(readout.textContent, expected);
+            window.close();
+        }
+    }
+});
+
 test('calendar selection, copy and timezone retain nine digits with precision controls', () => {
     const { window, picker, change } = setup({
         defaultToUTC: true, fractionalDigits: 6, initialValue: '2026-01-02T03:04:05.123456789Z',

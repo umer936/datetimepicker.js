@@ -382,6 +382,7 @@ This mode shows the picker when you click a button.
 | `showDaysOfWeek`       | `boolean`                | `true`                | Show/hide weekday headers.                                                                                             |
 | `showSliders`          | `boolean`                | `true`                | Show/hide time sliders.                                                                                                |
 | `showSliderValues`     | `boolean`                | `false`               | Show/hide the numeric value next to each slider.                                                                       |
+| `showFractionSliderValues` | `boolean`           | `true`                | Show/hide the numeric value next to millisecond, microsecond and nanosecond sliders.                                    |
 | `showTimezoneSelect`   | `boolean`                | `false`               | Show an independent fixed-offset selector in normal date/time mode.                                                    |
 | `timezoneOffset`       | `integer`                | `0`                   | Initial selected offset in minutes east of UTC.                                                                         |
 | `timezoneOffsets`      | `integer[] \| null`      | `null`                | Allowed offset minutes; `null` uses 15-minute increments from -720 through +840 plus the initial offset.                |
@@ -504,7 +505,7 @@ Time-only mode is not a full replacement for every legacy timepicker API: it doe
 
 ### Timezone offsets and slider readouts
 
-Set `showSliderValues: true` to show the current hour, minute and second values alongside the existing range sliders; selectors are `[data-dtp-value="hours"]`, `[data-dtp-value="minutes"]`, and `[data-dtp-value="seconds"]`. Fractional controls retain their always-visible readouts. The default remains `false`.
+Set `showSliderValues: true` to show the current hour, minute and second values alongside the existing range sliders; selectors are `[data-dtp-value="hours"]`, `[data-dtp-value="minutes"]`, and `[data-dtp-value="seconds"]`. Fractional controls show their readouts by default; set `showFractionSliderValues: false` to omit the `[data-dtp-value="milliseconds"]`, `microseconds` and `nanosecondDigits` readouts and use the same no-value row layout as other sliders. Fraction values and input output are unaffected. The `showSliderValues` default remains `false`.
 
 For normal date/time mode, `showTimezoneSelect: true` adds `[data-dtp-unit="timezone"]`. Its default list runs from UTC-12:00 to UTC+14:00 in 15-minute steps, adding the initial offset if necessary. The default selection is UTC+00:00, not an automatically detected local zone; use `timezoneOffset: -new Date().getTimezoneOffset()` to initialize it from the browser's current local offset. Supply `timezoneOffsets` as a nonempty array of unique integer minutes east of UTC and `timezoneOffset` as one of its members; custom entries may use any minute within -720 to +840. For example:
 

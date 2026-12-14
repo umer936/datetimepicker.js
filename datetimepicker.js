@@ -30,6 +30,7 @@ class DateTimePicker {
         showDoyToggle: false,      // renamed from showDOYtoggle (was lowercase 't')
         showSelectedDatetime: true,
         showSliderValues: false,
+        showFractionSliderValues: true,
         showTimezoneSelect: false,
         timezoneOffsets: null,
         timezoneOffset: 0,
@@ -903,10 +904,11 @@ class DateTimePicker {
         return units.slice(0, Math.ceil(digits / 3)).map((unit, index) => {
             const step = 10 ** (3 - Math.min(3, digits - index * 3));
             const label = this.getLabel(unit.name, unit.fallback);
-            return `<div class="d-flex align-items-center mb-1 dtp-slider-row">
+            const showValue = this.settings.showFractionSliderValues !== false;
+            return `<div class="d-flex align-items-center mb-1 dtp-slider-row${showValue ? '' : ' dtp-slider-row--no-value'}">
                 <label for="dtp-${unit.name}">${label}:</label>
                 <input type="range" id="dtp-${unit.name}" data-dtp-unit="${unit.name}" min="0" max="${999 - (999 % step)}" step="${step}" value="0">
-                <span class="slider-value dtp-slider-value" data-dtp-value="${unit.name}">000</span>
+                ${showValue ? `<span class="slider-value dtp-slider-value" data-dtp-value="${unit.name}">000</span>` : ''}
             </div>`;
         }).join('');
     }
