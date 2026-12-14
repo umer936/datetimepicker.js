@@ -26,6 +26,9 @@ jobs:
       - name: Build dist files
         run: npm run build
 
+      - name: Run tests
+        run: npm test
+
       - name: Upload dist as artifact
         uses: actions/upload-artifact@v7
         with:
@@ -73,31 +76,55 @@ jobs:
     needs: [build]
     runs-on: ubuntu-latest
 
-    env:
-      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
-
+    # npm trusted publishing (OIDC): no long-lived npm token is used.
     permissions:
       contents: read
+      id-token: write
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
         with:
           ref: ${{ github.event.release.tag_name }}
+          persist-credentials: false
 
       - name: Setup Node.js for npm publish
         uses: actions/setup-node@v7
         with:
           node-version: 24
           registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false
+
+      - name: Install npm with trusted publishing support
+        run: npm install -g npm@11.21.3
+
+      - name: Verify Node.js and npm versions
+        run: |
+          node -e '
+            const { execSync } = require("child_process");
+            const parse = (v) => v.replace(/^v/, "").split(".").map(Number);
+            const atLeast = (v, min) => {
+              const a = parse(v), b = parse(min);
+              for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] > b[i];
+              return true;
+            };
+            const node = process.version;
+            const npm = execSync("npm --version").toString().trim();
+            console.log(`node ${node}, npm ${npm}`);
+            if (!atLeast(node, "22.14.0") || !atLeast(npm, "11.5.1")) {
+              console.error("Trusted publishing requires Node.js >= 22.14.0 and npm >= 11.5.1.");
+              process.exit(1);
+            }
+          '
 
       - name: Install dependencies
         run: npm install
 
       - name: Read release version
         id: version
+        env:
+          TAG: ${{ github.event.release.tag_name }}
         run: |
-          TAG='${{ github.event.release.tag_name }}'
           VERSION="${TAG#v}"
           if [ "$TAG" = "$VERSION" ]; then
             echo "Release tag must start with v (for example, v1.2.4)." >&2
@@ -112,6 +139,9 @@ jobs:
       - name: Build dist files
         run: npm run build
 
+      - name: Run tests
+        run: npm test
+
       - name: Read package metadata
         id: pkg
         run: |
@@ -120,26 +150,15 @@ jobs:
           printf 'name=%s\n' "$NAME" >> "$GITHUB_OUTPUT"
           printf 'version=%s\n' "$VERSION" >> "$GITHUB_OUTPUT"
 
+      # Fails the job on registry/network errors instead of treating them as "not published".
       - name: Check if version already exists on npm
         id: npmcheck
-        run: |
-          set -e
-          if npm view "${{ steps.pkg.outputs.name }}@${{ steps.pkg.outputs.version }}" version >/dev/null 2>&1; then
-            echo "exists=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "exists=false" >> "$GITHUB_OUTPUT"
-          fi
+        run: node scripts/npm-version-status.js "${{ steps.pkg.outputs.name }}" "${{ steps.pkg.outputs.version }}"
 
       - name: Publish package to npm
-        if: env.NPM_TOKEN != '' && steps.npmcheck.outputs.exists == 'false'
+        if: steps.npmcheck.outputs.exists == 'false'
         run: npm publish --access public
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-
-      - name: Skip publish (NPM_TOKEN not configured)
-        if: env.NPM_TOKEN == ''
-        run: echo "NPM_TOKEN is not configured. Skipping npm publish."
 
       - name: Skip publish (already exists)
-        if: env.NPM_TOKEN != '' && steps.npmcheck.outputs.exists == 'true'
+        if: steps.npmcheck.outputs.exists == 'true'
         run: echo "Version ${{ steps.pkg.outputs.version }} already exists on npm. Skipping publish."

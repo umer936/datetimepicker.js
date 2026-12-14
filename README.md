@@ -1,8 +1,8 @@
 # DateTimePicker
 
-A flexible and customizable JavaScript DateTime picker that supports inline, input, and button-based modes. The picker includes options for displaying a calendar, time sliders, UTC/local time toggling, and Day of Year (DOY) support.
+A flexible, dependency-free JavaScript date/time picker with inline, input and button modes. It provides a calendar with optional Day of Year (DOY) display, date-only and time-only modes, time sliders or numeric inputs, and a UTC/local toggle. Optional features include exact fractional seconds (up to nine digits, kept as strings because JavaScript `Date` stores only milliseconds), signed time-only durations with hours beyond 23, and fixed-offset timezone metadata that is reported alongside the selected value without converting it.
 
-(I ChatGPT-ed my way through making this library, so improvements are welcome - umer936)
+Contributions and improvements are welcome.
 
 **TRY ME: https://umer936.github.io/datetimepicker.js/**
 
@@ -87,7 +87,7 @@ If you are publishing new versions of this library, use this flow:
 
 > GitHub releases are the source of truth for versions.
 >
-> When you publish a GitHub release named `vX.Y.Z`, CI syncs `package.json` to that tag and publishes the same version to npm if `NPM_TOKEN` is configured.
+> When you publish a GitHub release named `vX.Y.Z`, CI syncs `package.json` to that tag and publishes the same version to npm using [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/) (GitHub OIDC; no npm token is stored).
 
 1. Prepare the release commit and tag:
 
@@ -101,15 +101,18 @@ git push origin main
 git push origin vX.Y.Z
 ```
 
-2. Configure npm token once (GitHub repository secret):
+2. Configure npm trusted publishing once (npmjs.com → `datetimepicker.js` → Settings → Trusted publishing):
 
-   - Name: `NPM_TOKEN`
-   - Value: npm automation token with publish access to `datetimepicker.js`
+   - Publisher: GitHub Actions
+   - Organization or user: `umer936`; repository: `datetimepicker.js`
+   - Workflow filename: `build.yml`; environment: none
+   - Allow direct `npm publish`
+   - A new trusted publisher must complete its first successful publish within 2 days.
 
 3. Publish flow:
 
    - Create/publish the GitHub release for tag `vX.Y.Z`.
-   - CI reads `vX.Y.Z`, updates `package.json` to `X.Y.Z` during the release job, and publishes only if that exact version does not already exist on npm.
+   - CI reads `vX.Y.Z`, updates `package.json` to `X.Y.Z` during the release job, builds and tests, then publishes only if that exact version does not already exist on npm. Registry or network errors during that check fail the job rather than skipping or publishing.
 
 4. (Optional) publish to npm manually:
 
