@@ -72,6 +72,72 @@ test('duration controls retain sign, extended hours and microseconds through edi
     window.close();
 });
 
+test('opt-in duration sliders preserve extended hours, sign and nine-digit fractions', () => {
+    let seen, dateChanges = 0;
+    const { window, input, picker, unit, change } = setup({
+        timeOnly: true, duration: true, hourMax: 838, fractionalDigits: 6,
+        timeOnlyControl: 'slider', showSliderValues: true,
+        onTimePartsChange: value => { seen = parts(value); },
+        onChange: () => { dateChanges++; },
+    }, '-837:45:56.123456789');
+    const value = name => picker.container.querySelector(`[data-dtp-value="${name}"]`).textContent;
+    for (const name of ['hours', 'minutes', 'seconds']) assert.equal(unit(name).type, 'range');
+    assert.equal(unit('hours').min, '0');
+    assert.equal(unit('hours').max, '838');
+    assert.equal(unit('hours').step, '1');
+    assert.deepEqual(['hours', 'minutes', 'seconds'].map(value), ['837', '45', '56']);
+    assert.equal(unit('negative').checked, true);
+    change('hours', '838');
+    change('minutes', '7');
+    change('seconds', '8');
+    assert.equal(input.value, '-838:07:08.123456');
+    assert.equal(seen.fractionalSeconds, '123456789');
+    assert.deepEqual(['hours', 'minutes', 'seconds'].map(value), ['838', '07', '08']);
+    assert.equal(dateChanges, 0);
+    input.click();
+    picker.closePicker();
+    input.click();
+    assert.equal(picker.getTimeParts().negative, true);
+    assert.equal(picker.getTimeParts().hours, 838);
+    assert.equal(picker.getFractionalSeconds(), '123456789');
+    assert.equal(value('hours'), '838');
+    picker.closePicker();
+    input.value = '-123:05:06.654321987';
+    input.click();
+    assert.equal(picker.getTimeParts().hours, 123);
+    assert.equal(picker.getFractionalSeconds(), '654321987');
+    assert.deepEqual(['hours', 'minutes', 'seconds'].map(value), ['123', '05', '06']);
+    change('negative', false, 'change');
+    assert.equal(input.value, '123:05:06.654321');
+    assert.equal(picker.getFractionalSeconds(), '654321987');
+    window.close();
+});
+
+test('time-only control defaults and custom slider limits remain consistent', () => {
+    const numeric = setup({ timeOnly: true }, '12:34:56');
+    assert.equal(numeric.unit('hours').type, 'number');
+    numeric.window.close();
+    const { window, picker, unit, change } = setup({
+        timeOnly: true, duration: true, timeOnlyControl: 'slider', showSliderValues: true,
+        timeUnits: { hours: { min: 2, max: 98, step: 2 }, minutes: { min: 0, max: 50, step: 5 } },
+    }, '12:10:56');
+    assert.equal(unit('hours').min, '2');
+    assert.equal(unit('hours').max, '98');
+    assert.equal(unit('hours').step, '2');
+    assert.equal(unit('minutes').step, '5');
+    change('hours', '98');
+    change('minutes', '50');
+    assert.equal(picker.getTimeParts().hours, 98);
+    assert.equal(picker.getTimeParts().minutes, 50);
+    assert.equal(picker.container.querySelector('[data-dtp-value="hours"]').textContent, '98');
+    assert.equal(picker.setTimeParts({ ...picker.getTimeParts(), hours: 2 }), true);
+    assert.equal(unit('hours').value, '2');
+    assert.equal(picker.container.querySelector('[data-dtp-value="hours"]').textContent, '02');
+    const target = window.document.createElement('input');
+    assert.throws(() => new window.Picker(target, { timeOnlyControl: 'invalid' }), /timeOnlyControl/);
+    window.close();
+});
+
 test('time parts validation, unit steps, labels, precision and negative zero', () => {
     const { window, picker, input, unit, change } = setup({
         timeOnly: true, duration: true, hourMax: 99, fractionalDigits: 3,

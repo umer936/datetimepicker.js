@@ -325,6 +325,7 @@ This mode shows the picker when you click a button.
 | `utcSuffix`            | `boolean \| null`        | `null`                | Controls whether UTC output includes trailing `Z` (`false` hides it).                                                  |
 | `dateOnly`             | `boolean`                | `false`               | Date-picker mode only: disables time UI/logic and uses `YYYY-MM-DD` output.                                            |
 | `timeOnly`             | `boolean`                | `false`               | Use time parts instead of a date; omit calendar, navigation and timezone controls.                                     |
+| `timeOnlyControl`      | `'number' \| 'slider'`   | `'number'`            | Use numeric inputs or range sliders for time-only hours, minutes and seconds.                                          |
 | `duration`             | `boolean`                | `false`               | With `timeOnly`, allow a negative sign and hours above 23.                                                               |
 | `hourMax`              | `number`                 | `23`                  | Maximum hour; use e.g. `838` with `duration: true`.                                                                     |
 | `timeUnits`            | `object \| null`         | `null`                | Per-unit limits and steps, e.g. `{ hours: { min: 0, max: 838, step: 1 } }`.                                          |
@@ -423,9 +424,11 @@ With the default `fractionalDigits: null`, formatted input/display output is unc
 const picker = new DateTimePicker(document.getElementById('sql-time'), {
   mode: 'input',
   timeOnly: true,
+  timeOnlyControl: 'slider',
   duration: true,
   hourMax: 838,
   fractionalDigits: 6,
+  showSliderValues: true,
   onTimePartsChange: ({ negative, hours, minutes, seconds, fractionalSeconds }) => {
     // fractionalSeconds is nine digits; use the first six for a SQL TIME(6).
   }
@@ -442,7 +445,7 @@ const parts = picker.getTimeParts();
 
 Time-only input values use `[+|-]HH:MM[:SS[.fraction]]` (negative requires duration mode); the rendered value always includes seconds and the configured number of fractional digits. On opening, a valid typed input replaces the parts; invalid input is left untouched. A nonempty invalid initial time emits a warning and is not overwritten. The Now button sets the local current clock time when it satisfies the configured limits; otherwise it warns and leaves the value unchanged. The Close button dismisses a popup. Time-only callbacks use `onTimePartsChange`, not `onChange` or `onSelect`; `getSelectedDate()` returns `null` and `setDate()` returns `false` in this mode. Conversely, `getTimeParts()` returns `null` and `setTimeParts()` returns `false` in date modes. `copyDateTime` copies between two time-only pickers or two date pickers and rejects cross-mode copies.
 
-Setting `fractionalDigits` in either mode renders millisecond, microsecond and, for precision 7–9, nanosecond-unit range controls as needed. Their steps restrict selections to the requested precision; 0 hides fractional controls. Time-only hour, minute and second controls are numeric inputs, while date/time units remain range sliders. `showSliders: false` hides all these controls, including the duration sign. The stable selectors are `[data-dtp-unit="hours"]`, `[data-dtp-unit="minutes"]`, `[data-dtp-unit="seconds"]`, `[data-dtp-unit="negative"]`, `[data-dtp-unit="milliseconds"]`, `[data-dtp-unit="microseconds"]`, and `[data-dtp-unit="nanosecondDigits"]`; fractional readouts use `[data-dtp-value="milliseconds"]` and corresponding unit names. Override localized labels with `labels.hours`, `minutes`, `seconds`, `negative`, `milliseconds`, `microseconds`, or `nanosecondDigits`.
+Setting `fractionalDigits` in either mode renders millisecond, microsecond and, for precision 7–9, nanosecond-unit range controls as needed. Their steps restrict selections to the requested precision; 0 hides fractional controls. Time-only hour, minute and second controls default to numeric inputs; `timeOnlyControl: 'slider'` uses range sliders with the same limits and optional `showSliderValues` readouts. Date/time units remain range sliders. `showSliders: false` hides all these controls, including the duration sign. The stable selectors are `[data-dtp-unit="hours"]`, `[data-dtp-unit="minutes"]`, `[data-dtp-unit="seconds"]`, `[data-dtp-unit="negative"]`, `[data-dtp-unit="milliseconds"]`, `[data-dtp-unit="microseconds"]`, and `[data-dtp-unit="nanosecondDigits"]`; fractional readouts use `[data-dtp-value="milliseconds"]` and corresponding unit names. Override localized labels with `labels.hours`, `minutes`, `seconds`, `negative`, `milliseconds`, `microseconds`, or `nanosecondDigits`.
 
 The nine-digit fraction remains intact when other fields change, even if the configured display precision is shorter. Changing a fractional unit replaces that three-digit unit and preserves the other units. The visible string contains only `fractionalDigits` digits, so use the parts or callback for all nine. With this option, date/time output uses `YYYY-MM-DD HH:MM:SS[.fraction]` in local mode or ISO-like UTC output, rather than `dateTimeFormat`; timezone suffix behavior still follows `utcSuffix`. Without it, existing formatting is unchanged.
 

@@ -13,6 +13,7 @@ class DateTimePicker {
         mode: 'inline',
         dateOnly: false,
         timeOnly: false,
+        timeOnlyControl: 'number',
         duration: false,
         hourMax: 23,
         timeUnits: null,
@@ -234,6 +235,9 @@ class DateTimePicker {
     }
 
     normalizeTimeSettings(options) {
+        if (!['number', 'slider'].includes(this.settings.timeOnlyControl)) {
+            throw new RangeError('DateTimePicker: timeOnlyControl must be number or slider.');
+        }
         if (this.settings.timeOnly && this.settings.dateOnly) {
             throw new RangeError('DateTimePicker: timeOnly and dateOnly cannot be combined.');
         }
@@ -839,7 +843,9 @@ class DateTimePicker {
             const controls = ['hours', 'minutes', 'seconds'].filter(unit => this.settings.sliders.includes(unit))
                 .map(unit => {
                     const { min, max, step } = this.timeUnitLimits[unit];
-                    return this.getNumberControlHTML(unit, this.getSliderLabel(unit), min, max, step);
+                    return this.settings.timeOnlyControl === 'slider'
+                        ? this.getSliderHTML(unit, this.getSliderLabel(unit), min, max, step)
+                        : this.getNumberControlHTML(unit, this.getSliderLabel(unit), min, max, step);
                 }).join('');
             return `<div class="${sliderContainerClass}">${sign}${controls}${this.getFractionControlHTML()}</div>`;
         }
@@ -1665,6 +1671,7 @@ class DateTimePicker {
             if (this.timeControls[unit]) this.timeControls[unit].value = String(this.timeParts[unit]);
         }
         if (this.timeControls.negative) this.timeControls.negative.checked = this.timeParts.negative;
+        this.updateAllSliderValues();
         this.syncFractionControl();
     }
 
@@ -1678,6 +1685,7 @@ class DateTimePicker {
         if (!this.validTimeParts(parts)) return;
         this.timeParts = parts;
         this.preserveInvalidTimeInput = false;
+        this.updateSliderValue(unit);
         this.updateTimeDisplay();
     }
 
