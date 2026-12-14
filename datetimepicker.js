@@ -12,6 +12,11 @@ class DateTimePicker {
         // Display mode: 'inline' | 'input' | 'button'
         mode: 'inline',
         dateOnly: false,
+        timeOnly: false,
+        duration: false,
+        hourMax: 23,
+        timeUnits: null,
+        fractionalDigits: null,
 
         // Visibility toggles
         showCalendar: true,
@@ -73,6 +78,7 @@ class DateTimePicker {
         // Callbacks
         onSelect: null,            // renamed from onDateSelect; called with (Date) on day click
         onChange: null,            // renamed from onTimeChange; called with (Date) on any change
+        onTimePartsChange: null,
         onInvalidSelect: null,     // called with ({ date, reason, cell }) when a locked date is clicked
     };
 
@@ -176,10 +182,26 @@ class DateTimePicker {
 
         this.normalizeDateOnlySettings();
         this.normalizeCloseSettings();
+        this.normalizeTimeSettings(options);
 
         // Initialize selected date. For input mode, respect an existing input value when initialValue is omitted.
-        const initialDate = this.resolveInitialDate(element);
+        const initialDate = this.settings.timeOnly ? new Date() : this.resolveInitialDate(element);
         this.selectedDate = isNaN(initialDate.getTime()) ? new Date() : initialDate;
+        if (this.settings.timeOnly) {
+            const initialValue = this.settings.initialValue ??
+                (this.settings.mode === 'input' && element instanceof HTMLInputElement ? element.value : '');
+            const initialParts = this.parseTimeParts(initialValue);
+            if (initialValue && !initialParts) {
+                console.warn('DateTimePicker: invalid initial time value.');
+                this.preserveInvalidTimeInput = true;
+            }
+            this.timeParts = initialParts || {
+                negative: false, hours: this.timeUnitLimits.hours.min,
+                minutes: this.timeUnitLimits.minutes.min, seconds: this.timeUnitLimits.seconds.min,
+                fractionalSeconds: '000000000',
+            };
+            this.fractionalSeconds = this.timeParts.fractionalSeconds;
+        }
         if (this.settings.dateOnly) {
             this.clearTime(this.selectedDate);
             this.fractionalSeconds = '000000000';
@@ -204,6 +226,38 @@ class DateTimePicker {
         this.settings.showUtcToggle = false;
         this.settings.sliders = [];
         this.settings.nowSetsTime = false;
+    }
+
+    normalizeTimeSettings(options) {
+        if (this.settings.timeOnly && this.settings.dateOnly) {
+            throw new RangeError('DateTimePicker: timeOnly and dateOnly cannot be combined.');
+        }
+        if (this.settings.duration && !this.settings.timeOnly) {
+            throw new RangeError('DateTimePicker: duration requires timeOnly.');
+        }
+        const digits = this.settings.fractionalDigits;
+        if (digits !== null && (!Number.isInteger(digits) || digits < 0 || digits > 9)) {
+            throw new RangeError('DateTimePicker: fractionalDigits must be null or an integer from 0 to 9.');
+        }
+        const limits = this.settings.timeUnits || {};
+        const defaults = { hours: this.settings.hourMax, minutes: 59, seconds: 59 };
+        this.timeUnitLimits = {};
+        for (const [unit, max] of Object.entries(defaults)) {
+            const config = limits[unit] || {};
+            const min = config.min ?? 0;
+            const maximum = config.max ?? max;
+            const step = config.step ?? 1;
+            const ceiling = unit === 'hours' && this.settings.duration ? 999999 : unit === 'hours' ? 23 : 59;
+            if (![min, maximum, step].every(Number.isSafeInteger) || min < 0 ||
+                maximum > ceiling || maximum < min || step < 1) {
+                throw new RangeError(`DateTimePicker: invalid ${unit} limits.`);
+            }
+            this.timeUnitLimits[unit] = { min, max: maximum, step };
+        }
+        if (this.settings.timeOnly && !Object.prototype.hasOwnProperty.call(options, 'sliders') &&
+            !Object.prototype.hasOwnProperty.call(options, 'slidersToShow')) {
+            this.settings.sliders = ['hours', 'minutes', 'seconds'];
+        }
     }
 
     normalizeCloseSettings() {
@@ -379,7 +433,16 @@ class DateTimePicker {
 
         const fallback = DateTimePicker.defaultSettings.labels;
         const base = localizedDefaults[lang] || fallback;
-        return { ...fallback, ...base, ...userLabels };
+        const timeLabels = {
+            en: { negative: 'Negative', milliseconds: 'Milliseconds', microseconds: 'Microseconds', nanosecondDigits: 'Nanoseconds' },
+            es: { negative: 'Negativo', milliseconds: 'Milisegundos', microseconds: 'Microsegundos', nanosecondDigits: 'Nanosegundos' },
+            fr: { negative: 'Negatif', milliseconds: 'Millisecondes', microseconds: 'Microsecondes', nanosecondDigits: 'Nanosecondes' },
+            de: { negative: 'Negativ', milliseconds: 'Millisekunden', microseconds: 'Mikrosekunden', nanosecondDigits: 'Nanosekunden' },
+            pt: { negative: 'Negativo', milliseconds: 'Milissegundos', microseconds: 'Microssegundos', nanosecondDigits: 'Nanossegundos' },
+            it: { negative: 'Negativo', milliseconds: 'Millisecondi', microseconds: 'Microsecondi', nanosecondDigits: 'Nanosecondi' },
+            tr: { negative: 'Negatif', milliseconds: 'Milisaniye', microseconds: 'Mikrosaniye', nanosecondDigits: 'Nanosaniye' },
+        };
+        return { ...fallback, ...base, ...(timeLabels[lang] || timeLabels.en), ...userLabels };
     }
 
     prepareConstraints() {
@@ -458,15 +521,18 @@ class DateTimePicker {
 
     init(element) {
         this.createPicker(element);
-        this.populateDropdowns();
-        this.renderCalendar();
+        if (!this.settings.timeOnly) {
+            this.populateDropdowns();
+            this.renderCalendar();
+        }
         this.bindEvents(element);
 
         if (this.utcToggle) {
             this.utcToggle.checked = !!this.settings.defaultToUTC;
         }
 
-        this.syncSlidersFromDate();
+        if (this.settings.timeOnly) this.syncTimeControls();
+        else this.syncSlidersFromDate();
 
         // Fix display for inline mode
         if (this.settings.mode === 'inline') {
@@ -536,14 +602,14 @@ class DateTimePicker {
 
         container.innerHTML = `
         <div class="datetime-picker border rounded shadow" role="dialog" aria-hidden="true">
-            ${this.getControlsHTML()}
-            <div class="dtp-calendar-section">
+            ${this.settings.timeOnly ? '' : this.getControlsHTML()}
+            ${this.settings.timeOnly ? '' : `<div class="dtp-calendar-section">
                 ${this.getDOWHTML()}
                 ${this.getCalendarHTML()}
-            </div>
+            </div>`}
             ${this.getSelectedTimeHTML()}
             ${this.getSlidersHTML()}
-            ${this.getTogglesHTML()}
+            ${this.settings.timeOnly ? '' : this.getTogglesHTML()}
             ${this.getFooterHTML()}
         </div>
     `;
@@ -698,12 +764,13 @@ class DateTimePicker {
             return this.settings.datetimeLabel;
         }
         const lang = (this.settings.language || 'en-US').split('-')[0];
-        if (lang === 'en') return this.settings.dateOnly ? 'Date' : 'Day Time';
+        if (lang === 'en') return this.settings.dateOnly ? 'Date' : this.settings.timeOnly ? 'Time' : 'Day Time';
         return '';
     }
 
     getSliderLabel(type) {
         const locale = this.settings.language;
+        if (this.settings.labels[type]) return this.settings.labels[type];
         switch (type) {
             case 'hours':    return this.getUnitLabel(locale, 'hour');
             case 'minutes':  return this.getUnitLabel(locale, 'minute');
@@ -720,8 +787,8 @@ class DateTimePicker {
 
     getUnitLabel(locale, unit) {
         try {
-            let label = new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: 'long' }).format(1);
-            label = label.replace(/\d+/g, '').trim();
+            let label = new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: 'long' })
+                .formatToParts(1).filter(part => part.type === 'unit').map(part => part.value).join('').trim();
             if (label.length > 0) {
                 label = label[0].toLocaleLowerCase(locale) + label.slice(1);
             }
@@ -738,27 +805,69 @@ class DateTimePicker {
 
     getSlidersHTML() {
         const sliderContainerClass = 'slider-container sliders-container';
+        if (this.settings.timeOnly) {
+            const sign = this.settings.duration
+                ? `<div class="dtp-time-sign"><label><input type="checkbox" data-dtp-unit="negative"> ${this.getLabel('negative', 'Negative')}</label></div>`
+                : '';
+            const controls = ['hours', 'minutes', 'seconds'].filter(unit => this.settings.sliders.includes(unit))
+                .map(unit => {
+                    const { min, max, step } = this.timeUnitLimits[unit];
+                    return this.getNumberControlHTML(unit, this.getSliderLabel(unit), min, max, step);
+                }).join('');
+            return `<div class="${sliderContainerClass}">${sign}${controls}${this.getFractionControlHTML()}</div>`;
+        }
         const sliders = this.settings.sliders.map(slider => {
             switch (slider) {
-                case 'hours':       return this.getSliderHTML('hours',       this.getSliderLabel('hours'),       0, 23);
-                case 'minutes':     return this.getSliderHTML('minutes',     this.getSliderLabel('minutes'),     0, 59);
-                case 'seconds':     return this.getSliderHTML('seconds',     this.getSliderLabel('seconds'),     0, 59);
-                case 'nanoseconds': return this.getSliderHTML('nanoseconds', this.getSliderLabel('nanoseconds'), 0, 999999999);
+                case 'hours':
+                case 'minutes':
+                case 'seconds': {
+                    const { min, max, step } = this.timeUnitLimits[slider];
+                    return this.getSliderHTML(slider, this.getSliderLabel(slider), min, max, step);
+                }
+                case 'nanoseconds': return this.settings.fractionalDigits === null
+                    ? this.getSliderHTML('nanoseconds', this.getSliderLabel('nanoseconds'), 0, 999999999)
+                    : '';
                 default:            return '';
             }
         }).join('');
 
-        return `<div class="${sliderContainerClass}">${sliders}</div>`;
+        return `<div class="${sliderContainerClass}">${sliders}${this.getFractionControlHTML()}</div>`;
     }
 
-    getSliderHTML(id, label, min, max) {
+    getFractionControlHTML() {
+        const digits = this.settings.fractionalDigits;
+        if (!digits || this.settings.dateOnly) return '';
+        const units = [
+            { name: 'milliseconds', fallback: 'Milliseconds' },
+            { name: 'microseconds', fallback: 'Microseconds' },
+            { name: 'nanosecondDigits', fallback: 'Nanoseconds' },
+        ];
+        return units.slice(0, Math.ceil(digits / 3)).map((unit, index) => {
+            const step = 10 ** (3 - Math.min(3, digits - index * 3));
+            const label = this.getLabel(unit.name, unit.fallback);
+            return `<div class="d-flex align-items-center mb-1 dtp-slider-row">
+                <label for="dtp-${unit.name}">${label}:</label>
+                <input type="range" id="dtp-${unit.name}" data-dtp-unit="${unit.name}" min="0" max="${999 - (999 % step)}" step="${step}" value="0">
+                <span class="slider-value dtp-slider-value" data-dtp-value="${unit.name}">000</span>
+            </div>`;
+        }).join('');
+    }
+
+    getNumberControlHTML(unit, label, min, max, step) {
+        return `<div class="d-flex align-items-center mb-1 dtp-slider-row dtp-slider-row--no-value">
+            <label for="dtp-${unit}">${label}:</label>
+            <input type="number" id="dtp-${unit}" data-dtp-unit="${unit}" min="${min}" max="${max}" step="${step}" inputmode="numeric">
+        </div>`;
+    }
+
+    getSliderHTML(id, label, min, max, step = 1) {
         const valueMarkup = this.settings.showSliderValues
             ? `<span class="slider-value dtp-slider-value" id="${id}-value">0</span>`
             : '';
         return `
                 <div class="d-flex align-items-center mb-1 dtp-slider-row${this.settings.showSliderValues ? '' : ' dtp-slider-row--no-value'}">
                         <label for="${id}">${label}:</label>
-                        <input type="range" id="${id}" value="0" min="${min}" max="${max}" step="1" aria-label="${label}">
+                        <input type="range" id="${id}" data-dtp-unit="${id}" value="0" min="${min}" max="${max}" step="${step}" aria-label="${label}">
                         ${valueMarkup}
                 </div>
             `;
@@ -869,6 +978,16 @@ class DateTimePicker {
         this.minutesSlider     = this.settings.sliders.includes('minutes')     ? container.querySelector('#minutes')     : null;
         this.secondsSlider     = this.settings.sliders.includes('seconds')     ? container.querySelector('#seconds')     : null;
         this.nanosecondsSlider = this.settings.sliders.includes('nanoseconds') ? container.querySelector('#nanoseconds') : null;
+        this.fractionControls = {};
+        for (const unit of ['milliseconds', 'microseconds', 'nanosecondDigits']) {
+            this.fractionControls[unit] = container.querySelector(`[data-dtp-unit="${unit}"]`);
+        }
+        this.timeControls = {};
+        if (this.settings.timeOnly) {
+            for (const unit of ['negative', 'hours', 'minutes', 'seconds']) {
+                this.timeControls[unit] = container.querySelector(`[data-dtp-unit="${unit}"]`);
+            }
+        }
         this.sliderValueElements = {
             hours: container.querySelector('#hours-value'),
             minutes: container.querySelector('#minutes-value'),
@@ -894,6 +1013,32 @@ class DateTimePicker {
             document.addEventListener('click', this.boundHandleDocumentClick);
         }
 
+        if (this.settings.timeOnly) {
+            for (const unit of ['hours', 'minutes', 'seconds']) {
+                if (this.timeControls[unit]) this.timeControls[unit].addEventListener('input', () => this.handleTimeControlInput(unit));
+            }
+            if (this.timeControls.negative) {
+                this.timeControls.negative.addEventListener('change', () => this.handleTimeControlInput('negative'));
+            }
+        } else {
+            this.bindDateEvents();
+        }
+
+        for (const [unit, control] of Object.entries(this.fractionControls)) {
+            if (control) control.addEventListener('input', () => this.handleFractionInput(unit));
+        }
+
+        if (this.settings.showNowButton) {
+            const nowButton = this.container.querySelector('#now-button');
+            nowButton.addEventListener('click', () => this.setToNow());
+        }
+
+        if (this.settings.showCloseButton) {
+            this.closeBtn.addEventListener('click', (e) => this.togglePicker(e));
+        }
+    }
+
+    bindDateEvents() {
         this.monthSelect.addEventListener('change', () => this.updateCalendarDate());
         this.yearSelect.addEventListener('change',  () => this.updateCalendarDate());
         this.yearSelect.addEventListener('input',   (e) => this.handleYearInputChange(e));
@@ -928,15 +1073,6 @@ class DateTimePicker {
         this.calendar.addEventListener('keydown', (e) => {
             if (e.key === ' ' || e.key === 'Enter') this.handleDateSelection(e);
         });
-
-        if (this.settings.showNowButton) {
-            const nowButton = this.container.querySelector('#now-button');
-            nowButton.addEventListener('click', () => this.setToNow());
-        }
-
-        if (this.settings.showCloseButton) {
-            this.closeBtn.addEventListener('click', (e) => this.togglePicker(e));
-        }
     }
 
     handleDocumentClick(event) {
@@ -952,6 +1088,14 @@ class DateTimePicker {
 
     setToNow() {
         const now = new Date();
+        if (this.settings.timeOnly) {
+            const parts = {
+                negative: false, hours: now.getHours(), minutes: now.getMinutes(), seconds: now.getSeconds(),
+                fractionalSeconds: String(now.getMilliseconds()).padStart(3, '0') + '000000',
+            };
+            if (!this.setTimeParts(parts)) console.warn('DateTimePicker: current time is outside the configured limits.');
+            return;
+        }
 
         if (this.settings.nowSetsTime) {
             // Copy the full instant, then optionally strip the time for date-only mode.
@@ -1035,6 +1179,12 @@ class DateTimePicker {
 
         if (this.triggerElement.value === this.lastRenderedInputValue) return;
 
+        if (this.settings.timeOnly) {
+            const parts = this.parseTimeParts(this.triggerElement.value);
+            if (parts) this.setTimeParts(parts);
+            return;
+        }
+
         const parsed = this.parseDateLike(this.triggerElement.value);
         if (!parsed) {
             return;
@@ -1052,8 +1202,8 @@ class DateTimePicker {
     }
 
     positionPicker(trigger) {
-        const parent = trigger.offsetParent;
-        if (!parent.style.position || parent.style.position === 'static') {
+        const parent = trigger.parentElement;
+        if (parent && window.getComputedStyle(parent).position === 'static') {
             parent.style.position = 'relative';
         }
     }
@@ -1119,6 +1269,7 @@ class DateTimePicker {
         if (this.nanosecondsSlider) {
             this.nanosecondsSlider.value = Number(this.fractionalSeconds);
         }
+        this.syncFractionControl();
     }
 
     createDayCell(date, day) {
@@ -1259,6 +1410,10 @@ class DateTimePicker {
     }
 
     updateSelectedDatetime() {
+        if (this.settings.timeOnly) {
+            this.updateTimeDisplay();
+            return;
+        }
         const date = new Date(this.selectedDate);
 
         if (this.settings.dateOnly) {
@@ -1266,6 +1421,7 @@ class DateTimePicker {
             this.fractionalSeconds = '000000000';
             const dateString = this.toDateKey(date);
             this.selectedDate = new Date(date);
+            this.syncFractionControl();
 
             if (this.settings.showSelectedDatetime && this.selectedDatetime) {
                 this.selectedDatetime.value = dateString;
@@ -1297,13 +1453,22 @@ class DateTimePicker {
             if (this.nanosecondsSlider) date.setMilliseconds(this.nanosecondsSlider.value / 1e6);
         }
 
-        const datetimeString = useUTC
+        let datetimeString = useUTC
             ? this.formatUTCString(date)
             : (this.settings.dateTimeFormat
                 ? date.toLocaleString(this.settings.language, this.settings.dateTimeFormat)
                 : date.toLocaleString(this.settings.language));
+        if (this.settings.fractionalDigits !== null) {
+            const pad = (value, width = 2) => String(value).padStart(width, '0');
+            const part = name => date[`${useUTC ? 'getUTC' : 'get'}${name}`]();
+            datetimeString = `${part('FullYear')}-${pad(part('Month') + 1)}-${pad(part('Date'))}` +
+                `${useUTC ? 'T' : ' '}${pad(part('Hours'))}:${pad(part('Minutes'))}:${pad(part('Seconds'))}`;
+            if (this.settings.fractionalDigits) datetimeString += `.${this.fractionalSeconds.slice(0, this.settings.fractionalDigits)}`;
+            if (useUTC && (this.settings.utcSuffix === true || (this.settings.utcSuffix === null && !this.settings.defaultToUTC))) datetimeString += 'Z';
+        }
 
         this.selectedDate = new Date(date);
+        this.syncFractionControl();
 
         if (this.settings.showSelectedDatetime && this.selectedDatetime) {
             this.selectedDatetime.value = datetimeString;
@@ -1331,8 +1496,8 @@ class DateTimePicker {
     }
 
     toggleFeatures() {
-        if (!this.settings.showCalendar)    this.calendar.style.display = 'none';
-        if (!this.settings.showDaysOfWeek)  this.dowDiv.style.display = 'none';
+        if (!this.settings.showCalendar && this.calendar) this.calendar.style.display = 'none';
+        if (!this.settings.showDaysOfWeek && this.dowDiv) this.dowDiv.style.display = 'none';
         const sliderContainer = this.container.querySelector('.slider-container');
         if (!this.settings.showSliders && sliderContainer) sliderContainer.style.display = 'none';
 
@@ -1370,6 +1535,116 @@ class DateTimePicker {
         this.updateSelectedDatetime();
     }
 
+    syncFractionControl() {
+        if (!this.fractionControls) return;
+        const units = ['milliseconds', 'microseconds', 'nanosecondDigits'];
+        for (const [index, unit] of units.entries()) {
+            const control = this.fractionControls[unit];
+            if (!control) continue;
+            const value = Number(this.fractionalSeconds.slice(index * 3, index * 3 + 3));
+            control.value = Math.floor(value / Number(control.step)) * Number(control.step);
+            const readout = this.container.querySelector(`[data-dtp-value="${unit}"]`);
+            if (readout) readout.textContent = String(control.value).padStart(3, '0');
+        }
+    }
+
+    handleFractionInput(unit) {
+        const index = ['milliseconds', 'microseconds', 'nanosecondDigits'].indexOf(unit);
+        const control = this.fractionControls[unit];
+        if (index < 0 || !control || !control.validity.valid) return;
+        const offset = index * 3;
+        const fraction = this.fractionalSeconds.slice(0, offset) + String(control.value).padStart(3, '0') +
+            this.fractionalSeconds.slice(offset + 3);
+        if (this.settings.timeOnly) {
+            this.timeParts.fractionalSeconds = fraction;
+            this.fractionalSeconds = fraction;
+            this.preserveInvalidTimeInput = false;
+            this.syncFractionControl();
+            this.updateTimeDisplay();
+            return;
+        }
+        this.fractionalSeconds = fraction;
+        this.selectedDate.setMilliseconds(Number(fraction.slice(0, 3)));
+        if (this.nanosecondsSlider) this.nanosecondsSlider.value = Number(fraction);
+        this.updateSelectedDatetime();
+    }
+
+    parseTimeParts(value) {
+        if (typeof value !== 'string') return null;
+        const match = value.trim().match(/^([+-])?(\d+):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?$/);
+        if (!match) return null;
+        const parts = {
+            negative: match[1] === '-', hours: Number(match[2]), minutes: Number(match[3]),
+            seconds: Number(match[4] || 0), fractionalSeconds: (match[5] || '').padEnd(9, '0'),
+        };
+        return this.validTimeParts(parts) ? parts : null;
+    }
+
+    validTimeParts(parts) {
+        if (!parts || typeof parts.negative !== 'boolean' || (parts.negative && !this.settings.duration) ||
+            typeof parts.fractionalSeconds !== 'string' || !/^\d{9}$/.test(parts.fractionalSeconds)) return false;
+        return ['hours', 'minutes', 'seconds'].every(unit => {
+            const value = parts[unit];
+            const { min, max, step } = this.timeUnitLimits[unit];
+            return Number.isSafeInteger(value) && value >= min && value <= max && (value - min) % step === 0;
+        });
+    }
+
+    getTimeParts() {
+        return this.settings.timeOnly ? { ...this.timeParts } : null;
+    }
+
+    setTimeParts(parts) {
+        if (!this.settings.timeOnly || !this.validTimeParts(parts)) return false;
+        this.timeParts = {
+            negative: parts.negative, hours: parts.hours, minutes: parts.minutes,
+            seconds: parts.seconds, fractionalSeconds: parts.fractionalSeconds,
+        };
+        this.fractionalSeconds = parts.fractionalSeconds;
+        this.preserveInvalidTimeInput = false;
+        this.syncTimeControls();
+        this.updateTimeDisplay();
+        return true;
+    }
+
+    syncTimeControls() {
+        if (!this.timeControls) return;
+        for (const unit of ['hours', 'minutes', 'seconds']) {
+            if (this.timeControls[unit]) this.timeControls[unit].value = String(this.timeParts[unit]);
+        }
+        if (this.timeControls.negative) this.timeControls.negative.checked = this.timeParts.negative;
+        this.syncFractionControl();
+    }
+
+    handleTimeControlInput(unit) {
+        const control = this.timeControls[unit];
+        if (unit !== 'negative' && (!/^\d+$/.test(control.value) || !control.validity.valid)) return;
+        const parts = {
+            ...this.timeParts,
+            [unit]: unit === 'negative' ? control.checked : Number(control.value),
+        };
+        if (!this.validTimeParts(parts)) return;
+        this.timeParts = parts;
+        this.preserveInvalidTimeInput = false;
+        this.updateTimeDisplay();
+    }
+
+    updateTimeDisplay() {
+        const parts = this.timeParts;
+        const pad = value => String(value).padStart(2, '0');
+        const digits = this.settings.fractionalDigits ?? 0;
+        const value = `${parts.negative ? '-' : ''}${pad(parts.hours)}:${pad(parts.minutes)}:${pad(parts.seconds)}` +
+            (digits ? `.${parts.fractionalSeconds.slice(0, digits)}` : '');
+        if (this.selectedDatetime) this.selectedDatetime.value = value;
+        if (this.settings.mode === 'input' && !this.preserveInvalidTimeInput) {
+            this.triggerElement.value = value;
+            this.lastRenderedInputValue = this.triggerElement.value;
+        }
+        if (!this.preserveInvalidTimeInput && typeof this.settings.onTimePartsChange === 'function') {
+            this.settings.onTimePartsChange(this.getTimeParts());
+        }
+    }
+
     updateSliderValue(type) {
         const slider = this[`${type}Slider`];
         const valueEl = this.sliderValueElements && this.sliderValueElements[type];
@@ -1386,7 +1661,7 @@ class DateTimePicker {
     }
 
     getSelectedDate() {
-        return new Date(this.selectedDate);
+        return this.settings.timeOnly ? null : new Date(this.selectedDate);
     }
 
     getFractionalSeconds() {
@@ -1394,6 +1669,7 @@ class DateTimePicker {
     }
 
     setDate(date, fractionalSeconds) {
+        if (this.settings.timeOnly) return false;
         const parsed = this.parseDateLike(date);
         if (!parsed) return false;
         if (fractionalSeconds !== undefined &&
@@ -1463,6 +1739,7 @@ class DateTimePicker {
             };
             if (typeof pickerOptions.onSelect !== 'function') pickerOptions.onSelect = dispatchInput;
             if (typeof pickerOptions.onChange !== 'function') pickerOptions.onChange = dispatchInput;
+            if (pickerOptions.timeOnly && typeof pickerOptions.onTimePartsChange !== 'function') pickerOptions.onTimePartsChange = dispatchInput;
 
             window.DateTimePickers[elementId] = new DateTimePicker(element, pickerOptions);
             element.dataset.datepickerInitialized = 'true';
@@ -1480,7 +1757,9 @@ class DateTimePicker {
             return false;
         }
 
-        if (!toPicker.setDate(fromPicker.getSelectedDate(), fromPicker.getFractionalSeconds())) return false;
+        const fromParts = fromPicker.getTimeParts();
+        if (fromPicker.settings.timeOnly !== toPicker.settings.timeOnly) return false;
+        if (fromParts ? !toPicker.setTimeParts(fromParts) : !toPicker.setDate(fromPicker.getSelectedDate(), fromPicker.getFractionalSeconds())) return false;
         const toElement = document.getElementById(toId);
         if (toElement) {
             toElement.dispatchEvent(new Event('input', { bubbles: true }));

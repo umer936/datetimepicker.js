@@ -1,6 +1,6 @@
 {
   "name": "datetimepicker.js",
-  "version": "1.2.7",
+  "version": "1.3.0",
   "description": "A flexible and customizable JavaScript DateTime picker supporting inline, input, and button modes, with calendar, time sliders, UTC/local toggle, Day of Year support, and Bootstrap 5 styling.",
   "main": "dist/datetimepicker.min.js",
   "style": "dist/datetimepicker.min.css",
@@ -30,6 +30,7 @@
   },
   "license": "MIT",
   "devDependencies": {
-    "esbuild": "latest"
+    "esbuild": "latest",
+    "jsdom": "^26.1.0"
   }
 }

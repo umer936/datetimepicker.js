@@ -358,11 +358,17 @@
 /* Nanoseconds input */
 .datetime-picker input[type="number"] {
     width: 100%;
+    box-sizing: border-box;
     padding: 4px 6px;
     border: 1px solid var(--dtp-border);
     border-radius: 3px;
     font-size: 12px;
     font-family: monospace;
+}
+
+.datetime-picker .dtp-time-sign {
+    margin-bottom: 6px;
+    color: var(--dtp-text-muted);
 }
 
 /* ==================== UTC / DOY TOGGLES ==================== */

@@ -324,6 +324,11 @@ This mode shows the picker when you click a button.
 | `defaultToUTC`         | `boolean`                | `false`               | Initial UTC toggle state and UTC-first formatting behavior.                                                            |
 | `utcSuffix`            | `boolean \| null`        | `null`                | Controls whether UTC output includes trailing `Z` (`false` hides it).                                                  |
 | `dateOnly`             | `boolean`                | `false`               | Date-picker mode only: disables time UI/logic and uses `YYYY-MM-DD` output.                                            |
+| `timeOnly`             | `boolean`                | `false`               | Use time parts instead of a date; omit calendar, navigation and timezone controls.                                     |
+| `duration`             | `boolean`                | `false`               | With `timeOnly`, allow a negative sign and hours above 23.                                                               |
+| `hourMax`              | `number`                 | `23`                  | Maximum hour; use e.g. `838` with `duration: true`.                                                                     |
+| `timeUnits`            | `object \| null`         | `null`                | Per-unit limits and steps, e.g. `{ hours: { min: 0, max: 838, step: 1 } }`.                                          |
+| `fractionalDigits`     | `integer \| null`        | `null`                | Opt in to 0–9 fractional digits and precise unit sliders; `null` keeps legacy formatting and sliders.                 |
 | `showCalendar`         | `boolean`                | `true`                | Show/hide the calendar grid.                                                                                           |
 | `showDaysOfWeek`       | `boolean`                | `true`                | Show/hide weekday headers.                                                                                             |
 | `showSliders`          | `boolean`                | `true`                | Show/hide time sliders.                                                                                                |
@@ -334,8 +339,8 @@ This mode shows the picker when you click a button.
 | `showNowButton`        | `boolean`                | `true`                | Show/hide the "Now" button.                                                                                            |
 | `showCloseButton`      | `boolean`                | `true`                | Show/hide the "Close" button.                                                                                          |
 | `closeOnClickOutside`  | `boolean`                | `true`                | In `input`/`button` modes, close the picker when clicking outside it. Forced `true` when `showCloseButton` is `false`. |
-| `sliders`              | `string[]`               | `['hours','minutes']` | Slider list from: `hours`, `minutes`, `seconds`, `nanoseconds`.                                                        |
-| `nowSetsTime`          | `boolean`                | `false`               | If true, "Now" sets date + time; otherwise date only.                                                                  |
+| `sliders`              | `string[]`               | `['hours','minutes']` | Units `hours`, `minutes`, `seconds`, `nanoseconds`; `timeOnly` defaults to hours, minutes and seconds.                   |
+| `nowSetsTime`          | `boolean`                | `false`               | In date modes, if true "Now" sets date + time; otherwise date only. Time-only always sets the current clock time.      |
 | `datetimeLabel`        | `string \| undefined`    | `undefined`           | Label beside the selected datetime field.                                                                              |
 | `minDate`              | `Date \| string \| null` | `null`                | Minimum selectable date (inclusive).                                                                                   |
 | `maxDate`              | `Date \| string \| null` | `null`                | Maximum selectable date (inclusive).                                                                                   |
@@ -352,6 +357,7 @@ This mode shows the picker when you click a button.
 | `themeVariables`       | `object \| null`         | `null`                | Raw CSS variable overrides (`--dtp-*`), applied last and highest priority.                                             |
 | `onSelect`             | `function \| null`       | `null`                | Called with selected `Date` and fractional-seconds string when a day is picked.                                        |
 | `onChange`             | `function \| null`       | `null`                | Called with current `Date` and fractional-seconds string when date/time changes.                                       |
+| `onTimePartsChange`    | `function \| null`       | `null`                | Called with a copy of the time parts for `timeOnly` changes.                                                           |
 | `onInvalidSelect`      | `function \| null`       | `null`                | Called with `{ date, reason, cell }` when a locked date is clicked.                                                    |
 
 ## Example
@@ -393,14 +399,51 @@ This mode shows the picker when you click a button.
 ### Available Methods
 
 - Instantiate directly: **`new DateTimePicker(element, options)`**.
-- `picker.getSelectedDate()` returns a copy of the selected JavaScript `Date`.
+- `picker.getSelectedDate()` returns a copy of the selected JavaScript `Date`, or `null` in time-only mode.
 - `picker.getFractionalSeconds()` returns the fractional second as exactly nine digits, without a decimal point.
 - `picker.setDate(value)` accepts a `Date`, timestamp, or parseable date string and returns `true` on success. ISO-style date/time strings with one to nine fractional digits retain those digits. A `Date` or timestamp supplies only milliseconds; remaining digits are zero.
 - `picker.setDate(date, fractionalSeconds)` also accepts a nine-digit fractional-seconds string. Its first three digits must match the parsed date's milliseconds; invalid input returns `false` without changing the selection. This supports transferring the result of `getSelectedDate()` and `getFractionalSeconds()` together.
 
 The second argument to `onChange` and `onSelect` is the same nine-digit string. For example, `2026-01-02T03:04:05.123456Z` yields a `Date` with `123` milliseconds and the string `'123456000'`. JavaScript `Date` itself cannot represent the remaining digits. Calendar, time, and timezone changes preserve the fraction; the nanoseconds slider replaces it. Setting a new value replaces the fraction, and date-only mode clears it. "Now" preserves the fraction when changing only the day, or replaces it with the current milliseconds followed by zeros when `nowSetsTime` is enabled. `copyDateTime` transfers both components.
 
-Existing formatted input/display output is unchanged and may omit fractional digits; use the accessor or callback argument for lossless precision. Precision is limited to nanoseconds, and negative or extended-hour times are not supported.
+With the default `fractionalDigits: null`, formatted input/display output is unchanged and may omit fractional digits; use the accessor or callback argument for lossless precision. `Date`-based modes do not represent negative or extended-hour durations.
+
+### Time-only and duration values
+
+`timeOnly: true` removes the calendar and navigation. Its value is independent of JavaScript `Date`, including for ordinary 0–23 hour clocks. To edit signed durations, additionally set `duration: true` and an appropriate `hourMax`:
+
+```javascript
+const picker = new DateTimePicker(document.getElementById('sql-time'), {
+  mode: 'input',
+  timeOnly: true,
+  duration: true,
+  hourMax: 838,
+  fractionalDigits: 6,
+  onTimePartsChange: ({ negative, hours, minutes, seconds, fractionalSeconds }) => {
+    // fractionalSeconds is nine digits; use the first six for a SQL TIME(6).
+  }
+});
+
+picker.setTimeParts({
+  negative: true, hours: 123, minutes: 45, seconds: 6,
+  fractionalSeconds: '123456000'
+});
+const parts = picker.getTimeParts();
+```
+
+`getTimeParts()` returns a copy and `setTimeParts(parts)` returns `false` without changing the selection for invalid values; all five fields are required. Minutes and seconds are 0–59, and hours are 0–23 unless duration mode is enabled. `hourMax` defaults to 23, and durations can configure it up to 999999. `timeUnits: { hours: { min: 0, max: 838, step: 1 }, minutes: { min: 0, max: 59, step: 1 } }` can override limits and integer steps for hours, minutes and seconds; values supplied by the user or API must meet them. `timeUnits.hours.max` overrides `hourMax`. These constraints also configure the existing date/time range sliders. Invalid configuration, combining `dateOnly` with `timeOnly`, or enabling `duration` without `timeOnly` throws `RangeError`.
+
+Time-only input values use `[+|-]HH:MM[:SS[.fraction]]` (negative requires duration mode); the rendered value always includes seconds and the configured number of fractional digits. On opening, a valid typed input replaces the parts; invalid input is left untouched. A nonempty invalid initial time emits a warning and is not overwritten. The Now button sets the local current clock time when it satisfies the configured limits; otherwise it warns and leaves the value unchanged. The Close button dismisses a popup. Time-only callbacks use `onTimePartsChange`, not `onChange` or `onSelect`; `getSelectedDate()` returns `null` and `setDate()` returns `false` in this mode. Conversely, `getTimeParts()` returns `null` and `setTimeParts()` returns `false` in date modes. `copyDateTime` copies between two time-only pickers or two date pickers and rejects cross-mode copies.
+
+Setting `fractionalDigits` in either mode renders millisecond, microsecond and, for precision 7–9, nanosecond-unit range controls as needed. Their steps restrict selections to the requested precision; 0 hides fractional controls. Time-only hour, minute and second controls are numeric inputs, while date/time units remain range sliders. `showSliders: false` hides all these controls, including the duration sign. The stable selectors are `[data-dtp-unit="hours"]`, `[data-dtp-unit="minutes"]`, `[data-dtp-unit="seconds"]`, `[data-dtp-unit="negative"]`, `[data-dtp-unit="milliseconds"]`, `[data-dtp-unit="microseconds"]`, and `[data-dtp-unit="nanosecondDigits"]`; fractional readouts use `[data-dtp-value="milliseconds"]` and corresponding unit names. Override localized labels with `labels.hours`, `minutes`, `seconds`, `negative`, `milliseconds`, `microseconds`, or `nanosecondDigits`.
+
+The nine-digit fraction remains intact when other fields change, even if the configured display precision is shorter. Changing a fractional unit replaces that three-digit unit and preserves the other units. The visible string contains only `fractionalDigits` digits, so use the parts or callback for all nine. With this option, date/time output uses `YYYY-MM-DD HH:MM:SS[.fraction]` in local mode or ISO-like UTC output, rather than `dateTimeFormat`; timezone suffix behavior still follows `utcSuffix`. Without it, existing formatting is unchanged.
+
+Time-only mode is not a full replacement for every legacy timepicker API: it does not offer arbitrary format tokens, alternative fields, linked ranges, timezone lists or select-based controls. Date constraints and timezone toggles apply to date modes, not durations. With `fractionalDigits: null`, time-only output has no fractional controls or displayed fraction; use an explicit precision when editing fractions. The Close button dismisses popup modes; inline mode remains visible.
+
+### Development checks
+
+Run `npm install`, `npm test`, and `npm run build`. To test the generated bundle on Windows PowerShell, run `$env:DTP_TEST_DIST='1'; npm test; Remove-Item Env:DTP_TEST_DIST`.
 
 ### Styles and Layout
 

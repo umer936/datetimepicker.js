@@ -1,0 +1,261 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+const { JSDOM } = require('jsdom');
+
+const sourceFile = process.env.DTP_TEST_DIST ? 'dist/datetimepicker.min.js' : 'datetimepicker.js';
+const source = fs.readFileSync(path.join(__dirname, '..', sourceFile), 'utf8');
+
+function setup(options = {}, value = '') {
+    const dom = new JSDOM('<!doctype html><style>.host { position: absolute }</style><div class="host"><input id="picker"></div>', {
+        runScripts: 'outside-only',
+    });
+    const { window } = dom;
+    window.eval(`${source}\nwindow.Picker = DateTimePicker;`);
+    const input = window.document.querySelector('#picker');
+    input.value = value;
+    const picker = new window.Picker(input, { mode: 'input', ...options });
+    const unit = name => picker.container.querySelector(`[data-dtp-unit="${name}"]`);
+    const change = (name, value, event = 'input') => {
+        const element = unit(name);
+        if (element.type === 'checkbox') element.checked = value;
+        else element.value = value;
+        element.dispatchEvent(new window.Event(event, { bubbles: true }));
+    };
+    return { dom, window, input, picker, unit, change };
+}
+
+function parts(value) {
+    return JSON.parse(JSON.stringify(value));
+}
+
+test('duration controls retain sign, extended hours and microseconds through edits and reopening', () => {
+    let seen;
+    const { window, input, picker, unit, change } = setup({
+        timeOnly: true, duration: true, hourMax: 838, fractionalDigits: 6,
+        onTimePartsChange: value => { seen = parts(value); },
+    }, '-123:45:06.123456');
+    assert.equal(picker.container.querySelector('.dtp-nav-section'), null);
+    assert.equal(picker.container.querySelector('#calendar'), null);
+    assert.equal(picker.container.querySelector('#utc-toggle'), null);
+    assert.equal(picker.getSelectedDate(), null);
+    assert.deepEqual(parts(picker.getTimeParts()), {
+        negative: true, hours: 123, minutes: 45, seconds: 6, fractionalSeconds: '123456000',
+    });
+    assert.equal(unit('hours').max, '838');
+    assert.equal(input.value, '-123:45:06.123456');
+    change('minutes', '12');
+    change('milliseconds', '0');
+    change('microseconds', '9');
+    assert.equal(input.value, '-123:12:06.000009');
+    assert.equal(seen.fractionalSeconds, '000009000');
+    input.click();
+    assert.equal(window.getComputedStyle(input.parentElement).position, 'absolute');
+    assert.equal(input.parentElement.style.position, '');
+    assert.equal(picker.getTimeParts().hours, 123);
+    picker.closePicker();
+    input.value = '-838:59:59.999999';
+    input.click();
+    assert.equal(picker.getTimeParts().hours, 838);
+    assert.equal(picker.getTimeParts().fractionalSeconds, '999999000');
+    assert.equal(input.value, '-838:59:59.999999');
+    picker.closePicker();
+    input.value = '839:00:00.000000';
+    input.click();
+    assert.equal(picker.getTimeParts().hours, 838);
+    assert.equal(input.value, '839:00:00.000000');
+    picker.destroy();
+    assert.equal(picker.container.isConnected, false);
+    input.click();
+    assert.equal(picker.container.isConnected, false);
+    window.close();
+});
+
+test('time parts validation, unit steps, labels, precision and negative zero', () => {
+    const { window, picker, input, unit, change } = setup({
+        timeOnly: true, duration: true, hourMax: 99, fractionalDigits: 3,
+        timeUnits: { hours: { min: 2, max: 98, step: 2 }, minutes: { min: 0, max: 50, step: 5 } },
+        labels: { hours: 'Hours label', minutes: 'Minutes label', seconds: 'Seconds label', milliseconds: 'Millis label', negative: 'Sign label' },
+    }, '-02:05:01.123');
+    assert.equal(unit('hours').min, '2');
+    assert.equal(unit('hours').max, '98');
+    assert.equal(unit('hours').step, '2');
+    assert.equal(unit('minutes').step, '5');
+    assert.equal(unit('milliseconds').max, '999');
+    assert.equal(unit('microseconds'), null);
+    assert.match(picker.container.textContent, /Hours label/);
+    assert.match(picker.container.textContent, /Millis label/);
+    assert.match(picker.container.textContent, /Sign label/);
+    change('hours', '3');
+    assert.equal(picker.getTimeParts().hours, 2);
+    assert.equal(picker.setTimeParts({ ...picker.getTimeParts(), hours: 100 }), false);
+    assert.equal(picker.setTimeParts({ ...picker.getTimeParts(), minutes: 6 }), false);
+    assert.equal(picker.getTimeParts().minutes, 5);
+    change('negative', false, 'change');
+    assert.equal(input.value, '02:05:01.123');
+    window.close();
+
+    const zero = setup({ timeOnly: true, duration: true, fractionalDigits: 0 }, '-00:00:00');
+    assert.equal(zero.picker.getTimeParts().negative, true);
+    assert.equal(zero.input.value, '-00:00:00');
+    assert.equal(zero.unit('milliseconds'), null);
+    zero.window.close();
+});
+
+test('time copy is lossless and incompatible target does not mutate', () => {
+    const { window, picker } = setup({ timeOnly: true, duration: true, hourMax: 838, fractionalDigits: 6 }, '-123:45:06.123456789');
+    const otherInput = window.document.createElement('input');
+    otherInput.id = 'other';
+    picker.triggerElement.parentElement.appendChild(otherInput);
+    const other = new window.Picker(otherInput, { timeOnly: true, duration: true, hourMax: 838, fractionalDigits: 6 });
+    window.DateTimePickers = { from: picker, to: other };
+    assert.equal(window.copyDateTime('from', 'to'), true);
+    assert.deepEqual(parts(other.getTimeParts()), parts(picker.getTimeParts()));
+    assert.equal(other.getFractionalSeconds(), '123456789');
+    const datePicker = new window.Picker(otherInput, {});
+    window.DateTimePickers.to = datePicker;
+    assert.equal(window.copyDateTime('from', 'to'), false);
+    window.close();
+});
+
+test('normal datetime retains default Date callbacks and opt-in fractional controls', () => {
+    let lastDate, lastFraction;
+    const { window, picker, change, unit, input } = setup({
+        defaultToUTC: true, sliders: ['hours', 'minutes', 'seconds'],
+        fractionalDigits: 6, initialValue: '2026-01-02T03:04:05.123456789Z',
+        onChange: (date, fraction) => { lastDate = date; lastFraction = fraction; },
+    });
+    assert.ok(lastDate instanceof window.Date);
+    assert.equal(lastFraction, '123456789');
+    assert.equal(unit('milliseconds').max, '999');
+    assert.equal(unit('microseconds').max, '999');
+    assert.equal(input.value, '2026-01-02T03:04:05.123456');
+    change('hours', '4');
+    assert.equal(lastFraction, '123456789');
+    change('milliseconds', '0');
+    change('microseconds', '7');
+    assert.equal(lastFraction, '000007789');
+    assert.equal(lastDate.getUTCMilliseconds(), 0);
+    assert.equal(input.value, '2026-01-02T04:04:05.000007');
+    const utc = picker.container.querySelector('#utc-toggle');
+    utc.checked = false;
+    utc.dispatchEvent(new window.Event('change', { bubbles: true }));
+    assert.equal(lastFraction, '000007789');
+    picker.setDate('2026-01-03T04:05:06.654321987Z');
+    assert.equal(lastFraction, '654321987');
+    assert.equal(unit('milliseconds').value, '654');
+    assert.equal(unit('microseconds').value, '321');
+    window.close();
+});
+
+test('date-only and clock defaults remain separate, with no extended or negative clock values', () => {
+    const date = setup({ dateOnly: true, defaultToUTC: true, initialValue: '2026-01-02T03:04:05Z' });
+    assert.ok(date.picker.container.querySelector('#calendar'));
+    assert.equal(date.picker.getSelectedDate().getUTCHours(), 0);
+    date.window.close();
+    const normal = setup({ defaultToUTC: true });
+    assert.equal(normal.unit('hours').type, 'range');
+    assert.equal(normal.unit('hours').max, '23');
+    assert.equal(normal.picker.settings.onTimePartsChange, null);
+    normal.window.close();
+    const clock = setup({ timeOnly: true }, '12:34:56');
+    assert.equal(clock.unit('negative'), null);
+    assert.equal(clock.unit('hours').max, '23');
+    assert.equal(clock.picker.setTimeParts({ ...clock.picker.getTimeParts(), negative: true }), false);
+    assert.equal(clock.picker.setTimeParts({ ...clock.picker.getTimeParts(), hours: 24 }), false);
+    clock.window.close();
+});
+
+test('fractional unit controls enforce every precision and retain hidden digits', () => {
+    for (let digits = 0; digits <= 9; digits++) {
+        const { window, picker, unit, change } = setup({
+            defaultToUTC: true, fractionalDigits: digits,
+            sliders: ['hours', 'minutes', 'seconds', 'nanoseconds'],
+            initialValue: '2026-01-02T03:04:05.123456789Z',
+        });
+        const names = ['milliseconds', 'microseconds', 'nanosecondDigits'];
+        for (let index = 0; index < names.length; index++) {
+            const control = unit(names[index]);
+            if (digits <= index * 3) {
+                assert.equal(control, null, `${digits}: ${names[index]} absent`);
+            } else {
+                const step = 10 ** (3 - Math.min(3, digits - index * 3));
+                assert.equal(Number(control.step), step);
+                assert.equal(Number(control.max), 999 - 999 % step);
+                assert.equal(Number(control.value) % step, 0);
+                change(names[index], String(step));
+                const fraction = picker.getFractionalSeconds();
+                assert.equal(fraction.slice(index * 3, index * 3 + 3), String(step).padStart(3, '0'));
+            }
+        }
+        assert.equal(unit('nanoseconds'), null);
+        window.close();
+    }
+});
+
+test('calendar selection, copy and timezone retain nine digits with precision controls', () => {
+    const { window, picker, change } = setup({
+        defaultToUTC: true, fractionalDigits: 6, initialValue: '2026-01-02T03:04:05.123456789Z',
+    });
+    change('minutes', '10');
+    const day = picker.container.querySelector('[data-date="2026-01-10"]');
+    day.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    assert.equal(picker.getFractionalSeconds(), '123456789');
+    const toggle = picker.container.querySelector('#utc-toggle');
+    toggle.checked = false;
+    toggle.dispatchEvent(new window.Event('change'));
+    assert.equal(picker.getFractionalSeconds(), '123456789');
+    const otherInput = window.document.createElement('input');
+    otherInput.id = 'other';
+    picker.triggerElement.parentElement.appendChild(otherInput);
+    const other = new window.Picker(otherInput, { fractionalDigits: 6 });
+    window.DateTimePickers = { from: picker, to: other };
+    assert.equal(window.copyDateTime('from', 'to'), true);
+    assert.equal(other.getFractionalSeconds(), '123456789');
+    window.close();
+});
+
+test('Now, Close and destroy handle time-only events and listeners', () => {
+    const { window, input, picker, change } = setup({ timeOnly: true, duration: true, hourMax: 838, fractionalDigits: 6 }, '-123:45:06.123456');
+    input.click();
+    picker.container.querySelector('#now-button').click();
+    assert.equal(picker.getTimeParts().negative, false);
+    assert.ok(picker.getTimeParts().hours <= 23);
+    assert.match(picker.getTimeParts().fractionalSeconds, /^\d{3}000000$/);
+    change('hours', '100');
+    picker.container.querySelector('#close-button').click();
+    assert.equal(picker.isPickerVisible(), false);
+    input.click();
+    assert.equal(picker.isPickerVisible(), true);
+    picker.destroy();
+    input.click();
+    assert.equal(picker.container.isConnected, false);
+    window.close();
+});
+
+test('invalid initial time is not overwritten or reported as a successful change', () => {
+    let changes = 0;
+    const { window, input, picker, change } = setup({
+        timeOnly: true, duration: true, hourMax: 838,
+        onTimePartsChange: () => { changes++; },
+    }, '900:00:00');
+    assert.equal(input.value, '900:00:00');
+    assert.equal(changes, 0);
+    input.click();
+    assert.equal(input.value, '900:00:00');
+    change('hours', '10');
+    assert.equal(input.value, '10:00:00');
+    assert.equal(changes, 1);
+    window.close();
+});
+
+test('positive sign parses and localized labels do not include digits', () => {
+    const { window, picker, input } = setup({
+        timeOnly: true, language: 'ar', fractionalDigits: 3,
+    }, '+12:34:56.123');
+    assert.equal(input.value, '12:34:56.123');
+    assert.equal(picker.getTimeParts().negative, false);
+    assert.doesNotMatch(picker.getSliderLabel('hours'), /\p{Number}/u);
+    window.close();
+});
