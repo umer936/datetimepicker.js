@@ -371,6 +371,25 @@
     color: var(--dtp-text-muted);
 }
 
+.datetime-picker .dtp-timezone-row {
+    display: grid;
+    grid-template-columns: 70px 1fr;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    background: var(--dtp-sliders-bg);
+    color: var(--dtp-text-muted);
+}
+
+.datetime-picker .dtp-timezone-row select {
+    min-width: 0;
+    padding: 4px 6px;
+    border: 1px solid var(--dtp-border);
+    border-radius: 3px;
+    background: var(--dtp-bg);
+    color: var(--dtp-text);
+}
+
 /* ==================== UTC / DOY TOGGLES ==================== */
 .datetime-picker .toggle-container {
     background: var(--dtp-sliders-bg);

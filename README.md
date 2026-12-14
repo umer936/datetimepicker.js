@@ -333,6 +333,9 @@ This mode shows the picker when you click a button.
 | `showDaysOfWeek`       | `boolean`                | `true`                | Show/hide weekday headers.                                                                                             |
 | `showSliders`          | `boolean`                | `true`                | Show/hide time sliders.                                                                                                |
 | `showSliderValues`     | `boolean`                | `false`               | Show/hide the numeric value next to each slider.                                                                       |
+| `showTimezoneSelect`   | `boolean`                | `false`               | Show an independent fixed-offset selector in normal date/time mode.                                                    |
+| `timezoneOffset`       | `integer`                | `0`                   | Initial selected offset in minutes east of UTC.                                                                         |
+| `timezoneOffsets`      | `integer[] \| null`      | `null`                | Allowed offset minutes; `null` uses 15-minute increments from -720 through +840 plus the initial offset.                |
 | `showUtcToggle`        | `boolean`                | `true`                | Show/hide UTC toggle.                                                                                                  |
 | `showDoyToggle`        | `boolean`                | `false`               | Show/hide day-of-year toggle.                                                                                          |
 | `showSelectedDatetime` | `boolean`                | `true`                | Show/hide readonly datetime display input.                                                                             |
@@ -358,6 +361,7 @@ This mode shows the picker when you click a button.
 | `onSelect`             | `function \| null`       | `null`                | Called with selected `Date` and fractional-seconds string when a day is picked.                                        |
 | `onChange`             | `function \| null`       | `null`                | Called with current `Date` and fractional-seconds string when date/time changes.                                       |
 | `onTimePartsChange`    | `function \| null`       | `null`                | Called with a copy of the time parts for `timeOnly` changes.                                                           |
+| `onTimezoneChange`     | `function \| null`       | `null`                | Called with selected offset minutes when the offset changes.                                                          |
 | `onInvalidSelect`      | `function \| null`       | `null`                | Called with `{ date, reason, cell }` when a locked date is clicked.                                                    |
 
 ## Example
@@ -401,6 +405,9 @@ This mode shows the picker when you click a button.
 - Instantiate directly: **`new DateTimePicker(element, options)`**.
 - `picker.getSelectedDate()` returns a copy of the selected JavaScript `Date`, or `null` in time-only mode.
 - `picker.getFractionalSeconds()` returns the fractional second as exactly nine digits, without a decimal point.
+- `picker.getTimezoneOffset()` returns the selected offset in minutes east of UTC, or `null` when the timezone selector is disabled.
+- `picker.setTimezoneOffset(minutes)` selects a configured offset, returning `false` without changing the selection when unavailable or invalid.
+- `picker.getZonedDate()` interprets the displayed wall-clock components at the selected fixed offset and returns a new `Date` instant, or `null` when the selector is unavailable.
 - `picker.setDate(value)` accepts a `Date`, timestamp, or parseable date string and returns `true` on success. ISO-style date/time strings with one to nine fractional digits retain those digits. A `Date` or timestamp supplies only milliseconds; remaining digits are zero.
 - `picker.setDate(date, fractionalSeconds)` also accepts a nine-digit fractional-seconds string. Its first three digits must match the parsed date's milliseconds; invalid input returns `false` without changing the selection. This supports transferring the result of `getSelectedDate()` and `getFractionalSeconds()` together.
 
@@ -440,6 +447,27 @@ Setting `fractionalDigits` in either mode renders millisecond, microsecond and, 
 The nine-digit fraction remains intact when other fields change, even if the configured display precision is shorter. Changing a fractional unit replaces that three-digit unit and preserves the other units. The visible string contains only `fractionalDigits` digits, so use the parts or callback for all nine. With this option, date/time output uses `YYYY-MM-DD HH:MM:SS[.fraction]` in local mode or ISO-like UTC output, rather than `dateTimeFormat`; timezone suffix behavior still follows `utcSuffix`. Without it, existing formatting is unchanged.
 
 Time-only mode is not a full replacement for every legacy timepicker API: it does not offer arbitrary format tokens, alternative fields, linked ranges, timezone lists or select-based controls. Date constraints and timezone toggles apply to date modes, not durations. With `fractionalDigits: null`, time-only output has no fractional controls or displayed fraction; use an explicit precision when editing fractions. The Close button dismisses popup modes; inline mode remains visible.
+
+### Timezone offsets and slider readouts
+
+Set `showSliderValues: true` to show the current hour, minute and second values alongside the existing range sliders; selectors are `[data-dtp-value="hours"]`, `[data-dtp-value="minutes"]`, and `[data-dtp-value="seconds"]`. Fractional controls retain their always-visible readouts. The default remains `false`.
+
+For normal date/time mode, `showTimezoneSelect: true` adds `[data-dtp-unit="timezone"]`. Its default list runs from UTC-12:00 to UTC+14:00 in 15-minute steps, adding the initial offset if necessary. The default selection is UTC+00:00, not an automatically detected local zone; use `timezoneOffset: -new Date().getTimezoneOffset()` to initialize it from the browser's current local offset. Supply `timezoneOffsets` as a nonempty array of unique integer minutes east of UTC and `timezoneOffset` as one of its members; custom entries may use any minute within -720 to +840. For example:
+
+```javascript
+new DateTimePicker(element, {
+  showSliderValues: true,
+  showTimezoneSelect: true,
+  timezoneOffsets: [-720, 0, 330, 345, 840],
+  timezoneOffset: 345,
+  labels: { timezone: 'Time zone' },
+  onTimezoneChange: minutes => console.log(minutes)
+});
+```
+
+Changing the selection is **metadata only**: it does not convert the existing `Date`, shift wall-clock values, change the fraction, append an offset to output, configure a database session, or invoke `onChange`. SQL date/time inputs can therefore keep storing wall-clock components without a zone suffix; the consumer must explicitly decide how to interpret or persist the offset. To opt into instant interpretation, call `getZonedDate()`: displayed `03:00` at UTC+05:30 becomes `21:30Z` on the previous day. Its `Date` retains milliseconds, while `getFractionalSeconds()` retains all nine digits. It uses whichever wall-clock fields are currently displayed by the local/UTC toggle.
+
+`onTimezoneChange` runs after an actual selection change, including via `setTimezoneOffset`, but not on initialization or reselecting the same value. The existing local/UTC toggle retains its normal behavior independently; `setDate` and `copyDateTime` do not transfer or change the offset. This selector is absent in date-only and time-only modes. Fixed offsets do not model daylight-saving rules or named timezones. Invalid enabled-selector configuration throws `RangeError`.
 
 ### Development checks
 

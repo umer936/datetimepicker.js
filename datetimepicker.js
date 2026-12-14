@@ -26,6 +26,9 @@ class DateTimePicker {
         showDoyToggle: false,      // renamed from showDOYtoggle (was lowercase 't')
         showSelectedDatetime: true,
         showSliderValues: false,
+        showTimezoneSelect: false,
+        timezoneOffsets: null,
+        timezoneOffset: 0,
         showNowButton: true,
         showCloseButton: true,
         closeOnClickOutside: true,
@@ -79,6 +82,7 @@ class DateTimePicker {
         onSelect: null,            // renamed from onDateSelect; called with (Date) on day click
         onChange: null,            // renamed from onTimeChange; called with (Date) on any change
         onTimePartsChange: null,
+        onTimezoneChange: null,
         onInvalidSelect: null,     // called with ({ date, reason, cell }) when a locked date is clicked
     };
 
@@ -183,6 +187,7 @@ class DateTimePicker {
         this.normalizeDateOnlySettings();
         this.normalizeCloseSettings();
         this.normalizeTimeSettings(options);
+        this.initializeTimezoneSelect();
 
         // Initialize selected date. For input mode, respect an existing input value when initialValue is omitted.
         const initialDate = this.settings.timeOnly ? new Date() : this.resolveInitialDate(element);
@@ -258,6 +263,27 @@ class DateTimePicker {
             !Object.prototype.hasOwnProperty.call(options, 'slidersToShow')) {
             this.settings.sliders = ['hours', 'minutes', 'seconds'];
         }
+    }
+
+    initializeTimezoneSelect() {
+        this.selectedTimezoneOffset = null;
+        if (!this.settings.showTimezoneSelect || this.settings.dateOnly || this.settings.timeOnly) return;
+        const offsets = this.settings.timezoneOffsets === null
+            ? Array.from({ length: 105 }, (_, index) => -720 + index * 15)
+            : this.settings.timezoneOffsets;
+        if (this.settings.timezoneOffsets === null && Number.isInteger(this.settings.timezoneOffset) &&
+            this.settings.timezoneOffset >= -720 && this.settings.timezoneOffset <= 840 &&
+            !offsets.includes(this.settings.timezoneOffset)) {
+            offsets.push(this.settings.timezoneOffset);
+            offsets.sort((a, b) => a - b);
+        }
+        if (!Array.isArray(offsets) || offsets.length === 0 ||
+            offsets.some(offset => !Number.isInteger(offset) || offset < -720 || offset > 840) ||
+            new Set(offsets).size !== offsets.length || !offsets.includes(this.settings.timezoneOffset)) {
+            throw new RangeError('DateTimePicker: invalid timezone offsets or initial offset.');
+        }
+        this.timezoneOffsets = offsets.slice();
+        this.selectedTimezoneOffset = this.settings.timezoneOffset;
     }
 
     normalizeCloseSettings() {
@@ -434,13 +460,13 @@ class DateTimePicker {
         const fallback = DateTimePicker.defaultSettings.labels;
         const base = localizedDefaults[lang] || fallback;
         const timeLabels = {
-            en: { negative: 'Negative', milliseconds: 'Milliseconds', microseconds: 'Microseconds', nanosecondDigits: 'Nanoseconds' },
-            es: { negative: 'Negativo', milliseconds: 'Milisegundos', microseconds: 'Microsegundos', nanosecondDigits: 'Nanosegundos' },
-            fr: { negative: 'Negatif', milliseconds: 'Millisecondes', microseconds: 'Microsecondes', nanosecondDigits: 'Nanosecondes' },
-            de: { negative: 'Negativ', milliseconds: 'Millisekunden', microseconds: 'Mikrosekunden', nanosecondDigits: 'Nanosekunden' },
-            pt: { negative: 'Negativo', milliseconds: 'Milissegundos', microseconds: 'Microssegundos', nanosecondDigits: 'Nanossegundos' },
-            it: { negative: 'Negativo', milliseconds: 'Millisecondi', microseconds: 'Microsecondi', nanosecondDigits: 'Nanosecondi' },
-            tr: { negative: 'Negatif', milliseconds: 'Milisaniye', microseconds: 'Mikrosaniye', nanosecondDigits: 'Nanosaniye' },
+            en: { negative: 'Negative', milliseconds: 'Milliseconds', microseconds: 'Microseconds', nanosecondDigits: 'Nanoseconds', timezone: 'Time zone' },
+            es: { negative: 'Negativo', milliseconds: 'Milisegundos', microseconds: 'Microsegundos', nanosecondDigits: 'Nanosegundos', timezone: 'Zona horaria' },
+            fr: { negative: 'Negatif', milliseconds: 'Millisecondes', microseconds: 'Microsecondes', nanosecondDigits: 'Nanosecondes', timezone: 'Fuseau horaire' },
+            de: { negative: 'Negativ', milliseconds: 'Millisekunden', microseconds: 'Mikrosekunden', nanosecondDigits: 'Nanosekunden', timezone: 'Zeitzone' },
+            pt: { negative: 'Negativo', milliseconds: 'Milissegundos', microseconds: 'Microssegundos', nanosecondDigits: 'Nanossegundos', timezone: 'Fuso horario' },
+            it: { negative: 'Negativo', milliseconds: 'Millisecondi', microseconds: 'Microsecondi', nanosecondDigits: 'Nanosecondi', timezone: 'Fuso orario' },
+            tr: { negative: 'Negatif', milliseconds: 'Milisaniye', microseconds: 'Mikrosaniye', nanosecondDigits: 'Nanosaniye', timezone: 'Saat dilimi' },
         };
         return { ...fallback, ...base, ...(timeLabels[lang] || timeLabels.en), ...userLabels };
     }
@@ -609,6 +635,7 @@ class DateTimePicker {
             </div>`}
             ${this.getSelectedTimeHTML()}
             ${this.getSlidersHTML()}
+            ${this.getTimezoneSelectHTML()}
             ${this.settings.timeOnly ? '' : this.getTogglesHTML()}
             ${this.getFooterHTML()}
         </div>
@@ -862,7 +889,7 @@ class DateTimePicker {
 
     getSliderHTML(id, label, min, max, step = 1) {
         const valueMarkup = this.settings.showSliderValues
-            ? `<span class="slider-value dtp-slider-value" id="${id}-value">0</span>`
+            ? `<span class="slider-value dtp-slider-value" id="${id}-value" data-dtp-value="${id}">0</span>`
             : '';
         return `
                 <div class="d-flex align-items-center mb-1 dtp-slider-row${this.settings.showSliderValues ? '' : ' dtp-slider-row--no-value'}">
@@ -871,6 +898,21 @@ class DateTimePicker {
                         ${valueMarkup}
                 </div>
             `;
+    }
+
+    getTimezoneSelectHTML() {
+        if (this.selectedTimezoneOffset === null) return '';
+        const label = this.getLabel('timezone', 'Time zone');
+        const options = this.timezoneOffsets.map(offset => {
+            const sign = offset < 0 ? '-' : '+';
+            const absolute = Math.abs(offset);
+            const text = `UTC${sign}${String(Math.floor(absolute / 60)).padStart(2, '0')}:${String(absolute % 60).padStart(2, '0')}`;
+            return `<option value="${offset}"${offset === this.selectedTimezoneOffset ? ' selected' : ''}>${text}</option>`;
+        }).join('');
+        return `<div class="dtp-timezone-row">
+            <label for="dtp-timezone">${label}:</label>
+            <select id="dtp-timezone" data-dtp-unit="timezone">${options}</select>
+        </div>`;
     }
 
     getTogglesHTML() {
@@ -1000,6 +1042,7 @@ class DateTimePicker {
         this.doyToggle       = container.querySelector('#doy-toggle');
         this.selectedDatetime = this.settings.showSelectedDatetime ? container.querySelector('#selected-datetime') : null;
         this.closeBtn        = this.settings.showCloseButton ? container.querySelector('#close-button') : null;
+        this.timezoneSelect  = container.querySelector('[data-dtp-unit="timezone"]');
     }
 
     bindEvents(element) {
@@ -1026,6 +1069,15 @@ class DateTimePicker {
 
         for (const [unit, control] of Object.entries(this.fractionControls)) {
             if (control) control.addEventListener('input', () => this.handleFractionInput(unit));
+        }
+
+        if (this.timezoneSelect) {
+            this.timezoneSelect.addEventListener('change', () => {
+                if (this.timezoneSelect.value === '' || !this.setTimezoneOffset(Number(this.timezoneSelect.value))) {
+                    this.timezoneSelect.value = String(this.selectedTimezoneOffset);
+                    console.warn('DateTimePicker: invalid timezone selection.');
+                }
+            });
         }
 
         if (this.settings.showNowButton) {
@@ -1666,6 +1718,31 @@ class DateTimePicker {
 
     getFractionalSeconds() {
         return this.fractionalSeconds;
+    }
+
+    getTimezoneOffset() {
+        return this.selectedTimezoneOffset;
+    }
+
+    getZonedDate() {
+        if (this.selectedTimezoneOffset === null) return null;
+        const date = this.selectedDate;
+        const prefix = this.isUtcMode() ? 'getUTC' : 'get';
+        const field = name => date[`${prefix}${name}`]();
+        const result = new Date(0);
+        result.setUTCFullYear(field('FullYear'), field('Month'), field('Date'));
+        result.setUTCHours(field('Hours'), field('Minutes'), field('Seconds'), date.getMilliseconds());
+        result.setTime(result.getTime() - this.selectedTimezoneOffset * 60000);
+        return result;
+    }
+
+    setTimezoneOffset(offset) {
+        if (this.selectedTimezoneOffset === null || !this.timezoneOffsets.includes(offset)) return false;
+        const changed = offset !== this.selectedTimezoneOffset;
+        this.selectedTimezoneOffset = offset;
+        if (this.timezoneSelect) this.timezoneSelect.value = String(offset);
+        if (changed && typeof this.settings.onTimezoneChange === 'function') this.settings.onTimezoneChange(offset);
+        return true;
     }
 
     setDate(date, fractionalSeconds) {

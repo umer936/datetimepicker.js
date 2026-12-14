@@ -259,3 +259,157 @@ test('positive sign parses and localized labels do not include digits', () => {
     assert.doesNotMatch(picker.getSliderLabel('hours'), /\p{Number}/u);
     window.close();
 });
+
+test('opt-in clock readouts follow slider input, setDate and typed input reopening', () => {
+    const { window, picker, input, change } = setup({
+        defaultToUTC: true, showSliderValues: true, sliders: ['hours', 'minutes', 'seconds'],
+        fractionalDigits: 6, initialValue: '2026-01-02T03:04:05.123456789Z',
+    });
+    const value = unit => picker.container.querySelector(`[data-dtp-value="${unit}"]`).textContent;
+    assert.deepEqual(['hours', 'minutes', 'seconds', 'milliseconds', 'microseconds'].map(value),
+        ['03', '04', '05', '123', '456']);
+    change('minutes', '9');
+    change('seconds', '12');
+    assert.deepEqual([value('minutes'), value('seconds')], ['09', '12']);
+    picker.setDate('2026-01-03T08:30:45.654321987Z');
+    assert.deepEqual(['hours', 'minutes', 'seconds', 'milliseconds', 'microseconds'].map(value),
+        ['08', '30', '45', '654', '321']);
+    input.value = '2026-01-04T07:06:05.111222333Z';
+    input.click();
+    assert.deepEqual(['hours', 'minutes', 'seconds', 'milliseconds', 'microseconds'].map(value),
+        ['07', '06', '05', '111', '222']);
+    assert.equal(picker.getFractionalSeconds(), '111222333');
+    window.close();
+    const defaults = setup();
+    assert.equal(defaults.picker.container.querySelector('[data-dtp-value="hours"]'), null);
+    defaults.window.close();
+});
+
+test('timezone selection changes only offset metadata and preserves wall time and nanoseconds', () => {
+    let callbackOffset, timezoneCallbacks = 0, dateCallbacks = 0;
+    const { window, picker, input, unit, change } = setup({
+        defaultToUTC: true, showTimezoneSelect: true, fractionalDigits: 6,
+        initialValue: '2026-01-02T03:04:05.123456789Z',
+        onChange: () => { dateCallbacks++; },
+        onTimezoneChange: value => { callbackOffset = value; timezoneCallbacks++; },
+    });
+    const timezone = unit('timezone');
+    assert.equal(timezone.options.length, 105);
+    assert.equal(timezone.options[0].textContent, 'UTC-12:00');
+    assert.equal(timezone.options[104].textContent, 'UTC+14:00');
+    assert.ok([...timezone.options].some(option => option.value === '345' && option.textContent === 'UTC+05:45'));
+    assert.equal(picker.getTimezoneOffset(), 0);
+    assert.equal(timezoneCallbacks, 0);
+    const date = picker.getSelectedDate().getTime();
+    const displayed = input.value;
+    const changesBefore = dateCallbacks;
+    change('timezone', '345', 'change');
+    assert.equal(callbackOffset, 345);
+    assert.equal(picker.getTimezoneOffset(), 345);
+    assert.equal(picker.getSelectedDate().getTime(), date);
+    assert.equal(input.value, displayed);
+    assert.equal(picker.getFractionalSeconds(), '123456789');
+    assert.equal(dateCallbacks, changesBefore);
+    assert.equal(picker.setTimezoneOffset(-210), true);
+    assert.equal(picker.setTimezoneOffset(-210), true);
+    assert.equal(timezoneCallbacks, 2);
+    assert.equal(timezone.value, '-210');
+    assert.equal(picker.setTimezoneOffset(17), false);
+    assert.equal(picker.getTimezoneOffset(), -210);
+    input.click();
+    picker.closePicker();
+    input.click();
+    assert.equal(timezone.value, '-210');
+    const utc = picker.container.querySelector('#utc-toggle');
+    utc.checked = false;
+    utc.dispatchEvent(new window.Event('change', { bubbles: true }));
+    assert.equal(picker.getSelectedDate().getTime(), date);
+    assert.equal(picker.getFractionalSeconds(), '123456789');
+    assert.equal(picker.getTimezoneOffset(), -210);
+    assert.equal(picker.setDate('2026-02-02T03:04:05.654321987Z'), true);
+    assert.equal(picker.getTimezoneOffset(), -210);
+    assert.equal(picker.getFractionalSeconds(), '654321987');
+    change('hours', '10');
+    assert.equal(picker.getTimezoneOffset(), -210);
+    assert.equal(picker.getFractionalSeconds(), '654321987');
+    const day = picker.container.querySelector('[data-date="2026-02-10"]');
+    day.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    assert.equal(picker.getTimezoneOffset(), -210);
+    assert.equal(picker.getFractionalSeconds(), '654321987');
+    window.close();
+});
+
+test('custom offset lists, localized label and mode exclusions are enforced', () => {
+    const { window, picker, unit, change } = setup({
+        showTimezoneSelect: true, timezoneOffsets: [-720, -90, 17, 345, 840], timezoneOffset: 17,
+        labels: { timezone: 'Custom zone' },
+    });
+    const timezone = unit('timezone');
+    assert.deepEqual([...timezone.options].map(option => option.value), ['-720', '-90', '17', '345', '840']);
+    assert.equal(timezone.options[2].textContent, 'UTC+00:17');
+    assert.match(picker.container.textContent, /Custom zone/);
+    assert.equal(picker.getTimezoneOffset(), 17);
+    change('timezone', '345', 'change');
+    assert.equal(picker.getTimezoneOffset(), 345);
+    const Input = window.document.createElement('input');
+    window.document.body.appendChild(Input);
+    for (const options of [
+        { timezoneOffsets: [60] },
+        { timezoneOffsets: [-721, 0] },
+        { timezoneOffsets: [0, 0] },
+        { timezoneOffsets: [0, 1.5] },
+        { timezoneOffsets: [] },
+    ]) {
+        assert.throws(() => new window.Picker(Input, { ...options, showTimezoneSelect: true }), /invalid timezone offsets/);
+    }
+    window.close();
+    for (const options of [{}, { dateOnly: true }, { timeOnly: true }, { timeOnly: true, duration: true }]) {
+        const instance = setup({ ...options, showTimezoneSelect: !!(options.dateOnly || options.timeOnly) });
+        assert.equal(instance.unit('timezone'), null);
+        assert.equal(instance.picker.getTimezoneOffset(), null);
+        assert.equal(instance.picker.getZonedDate(), null);
+        assert.equal(instance.picker.setTimezoneOffset(0), false);
+        instance.window.close();
+    }
+    const localized = setup({ showTimezoneSelect: true, language: 'es' });
+    assert.match(localized.picker.container.textContent, /Zona horaria/);
+    localized.window.close();
+    const unusual = setup({ showTimezoneSelect: true, timezoneOffset: 17 });
+    assert.equal(unusual.unit('timezone').value, '17');
+    assert.equal(unusual.unit('timezone').selectedOptions[0].textContent, 'UTC+00:17');
+    unusual.window.close();
+});
+
+test('zoned Date interprets displayed wall clock using selected offset without losing fraction state', () => {
+    const { window, picker } = setup({
+        defaultToUTC: true, showTimezoneSelect: true, fractionalDigits: 9,
+        initialValue: '2026-01-02T03:04:05.123456789Z',
+    });
+    const original = picker.getSelectedDate().getTime();
+    assert.equal(picker.setTimezoneOffset(330), true);
+    assert.equal(picker.getZonedDate().toISOString(), '2026-01-01T21:34:05.123Z');
+    assert.equal(picker.setTimezoneOffset(-210), true);
+    assert.equal(picker.getZonedDate().toISOString(), '2026-01-02T06:34:05.123Z');
+    assert.equal(picker.setTimezoneOffset(840), true);
+    assert.equal(picker.getZonedDate().toISOString(), '2026-01-01T13:04:05.123Z');
+    assert.equal(picker.getSelectedDate().getTime(), original);
+    assert.equal(picker.getFractionalSeconds(), '123456789');
+    const utc = picker.container.querySelector('#utc-toggle');
+    utc.checked = false;
+    utc.dispatchEvent(new window.Event('change', { bubbles: true }));
+    const local = picker.getSelectedDate();
+    const expected = Date.UTC(local.getFullYear(), local.getMonth(), local.getDate(),
+        local.getHours(), local.getMinutes(), local.getSeconds(), local.getMilliseconds()) - 840 * 60000;
+    assert.equal(picker.getZonedDate().getTime(), expected);
+    assert.equal(picker.getFractionalSeconds(), '123456789');
+    window.close();
+});
+
+test('zoned Date preserves years before 100', () => {
+    const { window, picker } = setup({
+        defaultToUTC: true, showTimezoneSelect: true, initialValue: '0099-01-02T03:04:05.123Z',
+    });
+    assert.equal(picker.setTimezoneOffset(330), true);
+    assert.equal(picker.getZonedDate().toISOString(), '0099-01-01T21:34:05.123Z');
+    window.close();
+});
