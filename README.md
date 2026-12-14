@@ -163,6 +163,30 @@ This mode shows the picker when you click on the input field.
 </script>
 ```
 
+### Popup outside an overflow container
+
+For input or button popups inside a scrolling or clipping container, pass an
+`HTMLElement` in the same document as `appendTo`. Choose an ancestor outside
+the clipping container; use the dialog root when focus must remain inside it.
+
+```javascript
+const input = document.getElementById('input-picker');
+const picker = new DateTimePicker(input, {
+  mode: 'input',
+  appendTo: input.closest('.modal, .ui-dialog') || document.body
+});
+// When finished: picker.destroy();
+```
+
+The fixed-position popup tracks scrolling, resizing and popup size changes,
+flips above the trigger when appropriate, and scrolls internally if too tall.
+Its wrapper has class `dtp-popup-portal`; its default z-index can be overridden
+in CSS. Destroying the picker removes its portal and listeners. Detaching the
+trigger or portal root also destroys it; hiding a Bootstrap modal closes it.
+The supplied root must not itself clip the popup. Rotated or skewed containing
+blocks are not supported. The default `appendTo: null` retains the existing
+placement, and inline mode ignores `appendTo`.
+
 ### Date-Only Mode
 
 Use `dateOnly: true` when you want the picker to work strictly as a date picker.
@@ -355,6 +379,7 @@ This mode shows the picker when you click a button.
 | `markerLegendMaxItems` | `number`                 | `6`                   | Maximum marker legend items before showing `+N`.                                                                       |
 | `labels`               | `object`                 | Locale-aware defaults | Override button/ARIA/toggle labels for localization.                                                                   |
 | `mode`                 | `string`                 | `'inline'`            | Picker mode: `'inline'`, `'input'`, `'button'`.                                                                        |
+| `appendTo`             | `HTMLElement \| null`    | `null`                | Mount input/button popups in this element instead of the trigger's parent; ignored in inline mode.                      |
 | `useBootstrap`         | `boolean`                | `false`               | Enable Bootstrap style classes.                                                                                        |
 | `themeClass`           | `string \| string[]`     | `''`                  | Optional CSS preset class(es), e.g. `dtp-theme-bootstrap`, `dtp-theme-dark`.                                           |
 | `theme`                | `object \| null`         | `null`                | Mapped theme overrides (friendly keys like `primaryColor`, `dowBackgroundColor`).                                      |

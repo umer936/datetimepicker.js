@@ -459,6 +459,20 @@
     margin-top: 4px;
 }
 
+.datetime-picker-container.dtp-popup-portal {
+    position: fixed;
+    width: max-content;
+    z-index: 1060;
+}
+
+.datetime-picker-container.dtp-popup-portal > .datetime-picker {
+    position: static;
+    margin-top: 0;
+    max-width: 100%;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
 /* Inline mode - static positioning */
 .datetime-picker-container .datetime-picker[style*="position: static"],
 .datetime-container .datetime-picker[style*="position: static"] {

@@ -11,6 +11,7 @@ class DateTimePicker {
 
         // Display mode: 'inline' | 'input' | 'button'
         mode: 'inline',
+        appendTo: null,
         dateOnly: false,
         timeOnly: false,
         timeOnlyControl: 'number',
@@ -189,6 +190,14 @@ class DateTimePicker {
         this.normalizeCloseSettings();
         this.normalizeTimeSettings(options);
         this.initializeTimezoneSelect();
+        this.portalRoot = null;
+        if (this.settings.mode !== 'inline' && this.settings.appendTo !== null) {
+            const root = this.settings.appendTo;
+            if (!(root instanceof HTMLElement) || root.ownerDocument !== element.ownerDocument) {
+                throw new TypeError('DateTimePicker: appendTo must be an HTMLElement in the trigger document.');
+            }
+            this.portalRoot = root;
+        }
 
         // Initialize selected date. For input mode, respect an existing input value when initialValue is omitted.
         const initialDate = this.settings.timeOnly ? new Date() : this.resolveInitialDate(element);
@@ -579,6 +588,7 @@ class DateTimePicker {
         this.updateAllSliderValues();
         this.updateSelectedDatetime();
         this.applyThemeVariables();
+        if (this.portalRoot) this.observePortalAttachment();
     }
 
     applyThemeVariables() {
@@ -645,7 +655,12 @@ class DateTimePicker {
         </div>
     `;
 
-        if (element.parentNode) {
+        if (this.portalRoot) {
+            container.classList.add('dtp-popup-portal');
+            container.style.left = '0px';
+            container.style.top = '0px';
+            this.portalRoot.appendChild(container);
+        } else if (element.parentNode) {
             element.parentNode.insertBefore(container, element.nextSibling);
         }
 
@@ -1217,17 +1232,101 @@ class DateTimePicker {
     }
 
     openPicker() {
+        if (this.portalRoot && (!this.triggerElement.isConnected || !this.portalRoot.isConnected)) {
+            this.destroy();
+            return;
+        }
         this.syncFromInputValue();
-        this.positionPicker(this.triggerElement);
+        if (!this.portalRoot) this.positionPicker(this.triggerElement);
         this.datetimePicker.style.display = 'block';
         this.datetimePicker.parentElement.style.display = 'block';
         this.datetimePicker.setAttribute('aria-hidden', 'false');
+        if (this.portalRoot) this.startPortalTracking();
     }
 
     closePicker() {
+        this.stopPortalTracking();
         this.datetimePicker.style.display = 'none';
         this.datetimePicker.parentElement.style.display = 'none';
         this.datetimePicker.setAttribute('aria-hidden', 'true');
+    }
+
+    observePortalAttachment() {
+        this.portalAttachmentObserver = new MutationObserver(() => {
+            if (!this.triggerElement.isConnected || !this.portalRoot.isConnected) this.destroy();
+        });
+        this.portalAttachmentObserver.observe(document.documentElement, { childList: true, subtree: true });
+        this.portalDialog = this.triggerElement.closest('.modal');
+        if (this.portalDialog) {
+            this.boundPortalDialogHidden = () => this.closePicker();
+            this.portalDialog.addEventListener('hidden.bs.modal', this.boundPortalDialogHidden);
+        }
+    }
+
+    startPortalTracking() {
+        if (!this.boundPortalPosition) {
+            this.boundPortalPosition = () => this.positionPortal();
+            window.addEventListener('scroll', this.boundPortalPosition, true);
+            window.addEventListener('resize', this.boundPortalPosition);
+            if (typeof window.ResizeObserver === 'function') {
+                this.portalResizeObserver = new window.ResizeObserver(this.boundPortalPosition);
+                this.portalResizeObserver.observe(this.triggerElement);
+                this.portalResizeObserver.observe(this.datetimePicker);
+            } else {
+                this.portalContentObserver = new MutationObserver(this.boundPortalPosition);
+                this.portalContentObserver.observe(this.datetimePicker, { childList: true, subtree: true, characterData: true });
+            }
+        }
+        this.positionPortal();
+    }
+
+    stopPortalTracking() {
+        if (this.boundPortalPosition) {
+            window.removeEventListener('scroll', this.boundPortalPosition, true);
+            window.removeEventListener('resize', this.boundPortalPosition);
+            this.boundPortalPosition = null;
+        }
+        if (this.portalResizeObserver) {
+            this.portalResizeObserver.disconnect();
+            this.portalResizeObserver = null;
+        }
+        if (this.portalContentObserver) {
+            this.portalContentObserver.disconnect();
+            this.portalContentObserver = null;
+        }
+    }
+
+    positionPortal() {
+        if (!this.triggerElement.isConnected || !this.portalRoot.isConnected) {
+            this.destroy();
+            return;
+        }
+        const margin = 8;
+        const gap = 4;
+        const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
+        const viewportHeight = document.documentElement.clientHeight || window.innerHeight;
+        const triggerRect = this.triggerElement.getBoundingClientRect();
+        let popupRect = this.datetimePicker.getBoundingClientRect();
+        const scaleX = this.datetimePicker.offsetWidth ? popupRect.width / this.datetimePicker.offsetWidth || 1 : 1;
+        const scaleY = this.datetimePicker.offsetHeight ? popupRect.height / this.datetimePicker.offsetHeight || 1 : 1;
+        this.datetimePicker.style.maxWidth = `${Math.max(0, viewportWidth - margin * 2) / scaleX}px`;
+        popupRect = this.datetimePicker.getBoundingClientRect();
+        const naturalHeight = Math.max(popupRect.height,
+            (this.datetimePicker.scrollHeight + this.datetimePicker.offsetHeight - this.datetimePicker.clientHeight) * scaleY);
+        const below = Math.max(0, viewportHeight - triggerRect.bottom - margin - gap);
+        const above = Math.max(0, triggerRect.top - margin - gap);
+        const flip = naturalHeight > below && above > below;
+        const available = flip ? above : below;
+        this.datetimePicker.style.maxHeight = `${available / scaleY}px`;
+        const height = Math.min(naturalHeight, available);
+        const left = Math.max(margin, Math.min(triggerRect.left, viewportWidth - margin - popupRect.width));
+        const top = Math.max(margin, Math.min(flip ? triggerRect.top - gap - height : triggerRect.bottom + gap,
+            viewportHeight - margin - height));
+        const portalRect = this.container.getBoundingClientRect();
+        const currentLeft = parseFloat(this.container.style.left) || 0;
+        const currentTop = parseFloat(this.container.style.top) || 0;
+        this.container.style.left = `${currentLeft + (left - portalRect.left) / scaleX}px`;
+        this.container.style.top = `${currentTop + (top - portalRect.top) / scaleY}px`;
     }
 
     syncFromInputValue() {
@@ -1778,6 +1877,14 @@ class DateTimePicker {
     }
 
     destroy() {
+        this.stopPortalTracking();
+        if (this.portalAttachmentObserver) {
+            this.portalAttachmentObserver.disconnect();
+            this.portalAttachmentObserver = null;
+        }
+        if (this.portalDialog && this.boundPortalDialogHidden) {
+            this.portalDialog.removeEventListener('hidden.bs.modal', this.boundPortalDialogHidden);
+        }
         if (this.boundHandleDocumentClick) {
             document.removeEventListener('click', this.boundHandleDocumentClick);
         }
@@ -1789,6 +1896,10 @@ class DateTimePicker {
         }
         if (this.triggerElement && this.triggerElement.dataset) {
             this.triggerElement.dataset.datepickerInitialized = '';
+        }
+        if (this.portalRoot && typeof window !== 'undefined' && window.DateTimePickers && this.triggerElement &&
+            window.DateTimePickers[this.triggerElement.id] === this) {
+            delete window.DateTimePickers[this.triggerElement.id];
         }
     }
 }
