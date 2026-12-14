@@ -12,6 +12,8 @@ class DateTimePicker {
         // Display mode: 'inline' | 'input' | 'button'
         mode: 'inline',
         appendTo: null,
+        placement: 'auto',         // Portal popups: 'auto' | 'above' | 'below'
+        anchorElement: null,       // Portal popups: element to position against (defaults to trigger)
         dateOnly: false,
         timeOnly: false,
         timeOnlyControl: 'number',
@@ -197,6 +199,14 @@ class DateTimePicker {
                 throw new TypeError('DateTimePicker: appendTo must be an HTMLElement in the trigger document.');
             }
             this.portalRoot = root;
+        }
+        if (!['auto', 'above', 'below'].includes(this.settings.placement)) {
+            throw new TypeError("DateTimePicker: placement must be 'auto', 'above' or 'below'.");
+        }
+        const anchor = this.settings.anchorElement;
+        if (anchor !== null && anchor !== undefined &&
+            (!(anchor instanceof HTMLElement) || anchor.ownerDocument !== element.ownerDocument)) {
+            throw new TypeError('DateTimePicker: anchorElement must be an HTMLElement in the trigger document.');
         }
 
         // Initialize selected date. For input mode, respect an existing input value when initialValue is omitted.
@@ -1265,12 +1275,14 @@ class DateTimePicker {
 
     startPortalTracking() {
         if (!this.boundPortalPosition) {
-            this.boundPortalPosition = () => this.positionPortal();
+            this.boundPortalPosition = () => this.schedulePortalPosition();
             window.addEventListener('scroll', this.boundPortalPosition, true);
             window.addEventListener('resize', this.boundPortalPosition);
+            const anchor = this.getPortalAnchor();
             if (typeof window.ResizeObserver === 'function') {
                 this.portalResizeObserver = new window.ResizeObserver(this.boundPortalPosition);
                 this.portalResizeObserver.observe(this.triggerElement);
+                if (anchor !== this.triggerElement) this.portalResizeObserver.observe(anchor);
                 this.portalResizeObserver.observe(this.datetimePicker);
             } else {
                 this.portalContentObserver = new MutationObserver(this.boundPortalPosition);
@@ -1280,7 +1292,28 @@ class DateTimePicker {
         this.positionPortal();
     }
 
+    // Observer and scroll notifications only queue one positioning pass per frame;
+    // writing geometry inside a ResizeObserver callback causes undelivered-notification loops.
+    schedulePortalPosition() {
+        if (this.portalFrame) return;
+        const run = () => {
+            this.portalFrame = null;
+            if (this.boundPortalPosition) this.positionPortal();
+        };
+        if (typeof window.requestAnimationFrame === 'function') {
+            this.portalFrameCancel = window.cancelAnimationFrame.bind(window);
+            this.portalFrame = window.requestAnimationFrame(run);
+        } else {
+            this.portalFrameCancel = window.clearTimeout.bind(window);
+            this.portalFrame = window.setTimeout(run, 16);
+        }
+    }
+
     stopPortalTracking() {
+        if (this.portalFrame) {
+            this.portalFrameCancel(this.portalFrame);
+            this.portalFrame = null;
+        }
         if (this.boundPortalPosition) {
             window.removeEventListener('scroll', this.boundPortalPosition, true);
             window.removeEventListener('resize', this.boundPortalPosition);
@@ -1296,6 +1329,15 @@ class DateTimePicker {
         }
     }
 
+    getPortalAnchor() {
+        const anchor = this.settings.anchorElement;
+        return anchor && anchor.isConnected ? anchor : this.triggerElement;
+    }
+
+    setPortalStyle(element, property, value) {
+        if (element.style[property] !== value) element.style[property] = value;
+    }
+
     positionPortal() {
         if (!this.triggerElement.isConnected || !this.portalRoot.isConnected) {
             this.destroy();
@@ -1303,30 +1345,47 @@ class DateTimePicker {
         }
         const margin = 8;
         const gap = 4;
+        const popup = this.datetimePicker;
         const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
         const viewportHeight = document.documentElement.clientHeight || window.innerHeight;
-        const triggerRect = this.triggerElement.getBoundingClientRect();
-        let popupRect = this.datetimePicker.getBoundingClientRect();
-        const scaleX = this.datetimePicker.offsetWidth ? popupRect.width / this.datetimePicker.offsetWidth || 1 : 1;
-        const scaleY = this.datetimePicker.offsetHeight ? popupRect.height / this.datetimePicker.offsetHeight || 1 : 1;
-        this.datetimePicker.style.maxWidth = `${Math.max(0, viewportWidth - margin * 2) / scaleX}px`;
-        popupRect = this.datetimePicker.getBoundingClientRect();
-        const naturalHeight = Math.max(popupRect.height,
-            (this.datetimePicker.scrollHeight + this.datetimePicker.offsetHeight - this.datetimePicker.clientHeight) * scaleY);
-        const below = Math.max(0, viewportHeight - triggerRect.bottom - margin - gap);
-        const above = Math.max(0, triggerRect.top - margin - gap);
-        const flip = naturalHeight > below && above > below;
-        const available = flip ? above : below;
-        this.datetimePicker.style.maxHeight = `${available / scaleY}px`;
-        const height = Math.min(naturalHeight, available);
-        const left = Math.max(margin, Math.min(triggerRect.left, viewportWidth - margin - popupRect.width));
-        const top = Math.max(margin, Math.min(flip ? triggerRect.top - gap - height : triggerRect.bottom + gap,
+        const anchorRect = this.getPortalAnchor().getBoundingClientRect();
+        const scaleOf = (rendered, layout) => (layout ? Math.round((rendered / layout) * 100) / 100 || 1 : 1);
+        let popupRect = popup.getBoundingClientRect();
+        const scaleX = scaleOf(popupRect.width, popup.offsetWidth);
+        const scaleY = scaleOf(popupRect.height, popup.offsetHeight);
+        this.setPortalStyle(popup, 'maxWidth', `${Math.floor(Math.max(0, viewportWidth - margin * 2) / scaleX)}px`);
+        popupRect = popup.getBoundingClientRect();
+        // Measure without writing. A constrained popup reports its content height through integer
+        // scrollHeight, so hysteresis keeps it from toggling against its own rounded max-height.
+        const constrained = popup.style.maxHeight !== '';
+        const naturalHeight = constrained
+            ? (popup.scrollHeight + popup.offsetHeight - popup.clientHeight) * scaleY
+            : popupRect.height;
+        const below = Math.max(0, viewportHeight - anchorRect.bottom - margin - gap);
+        const above = Math.max(0, anchorRect.top - margin - gap);
+        const placement = this.settings.placement;
+        const preferAbove = placement === 'above';
+        const preferred = preferAbove ? above : below;
+        const other = preferAbove ? below : above;
+        // Explicit placements keep their side while it offers usable room, scrolling locally if needed.
+        const usable = placement !== 'auto' && preferred >= Math.min(naturalHeight, 160);
+        const useAbove = !usable && naturalHeight > preferred && other > preferred ? !preferAbove : preferAbove;
+        const available = useAbove ? above : below;
+        const needsLimit = constrained ? naturalHeight > available - scaleY : naturalHeight > available + 0.5;
+        const limit = Math.floor(available / scaleY);
+        this.setPortalStyle(popup, 'maxHeight', needsLimit ? `${limit}px` : '');
+        const height = needsLimit ? Math.min(naturalHeight, limit * scaleY) : naturalHeight;
+        const left = Math.max(margin, Math.min(anchorRect.left, viewportWidth - margin - popupRect.width));
+        const top = Math.max(margin, Math.min(useAbove ? anchorRect.top - gap - height : anchorRect.bottom + gap,
             viewportHeight - margin - height));
         const portalRect = this.container.getBoundingClientRect();
         const currentLeft = parseFloat(this.container.style.left) || 0;
         const currentTop = parseFloat(this.container.style.top) || 0;
-        this.container.style.left = `${currentLeft + (left - portalRect.left) / scaleX}px`;
-        this.container.style.top = `${currentTop + (top - portalRect.top) / scaleY}px`;
+        const round = value => `${Math.round(value * 100) / 100}px`;
+        this.setPortalStyle(this.container, 'left', round(currentLeft + (left - portalRect.left) / scaleX));
+        this.setPortalStyle(this.container, 'top', round(currentTop + (top - portalRect.top) / scaleY));
+        const side = useAbove ? 'above' : 'below';
+        if (this.container.dataset.dtpPlacement !== side) this.container.dataset.dtpPlacement = side;
     }
 
     syncFromInputValue() {

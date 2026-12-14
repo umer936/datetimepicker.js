@@ -187,6 +187,30 @@ The supplied root must not itself clip the popup. Rotated or skewed containing
 blocks are not supported. The default `appendTo: null` retains the existing
 placement, and inline mode ignores `appendTo`.
 
+Portal popups also accept `placement` and `anchorElement`:
+
+```javascript
+new DateTimePicker(input, {
+  mode: 'input',
+  appendTo: document.body,
+  anchorElement: input.closest('.cell-editor'), // position against this box instead of the trigger
+  placement: 'below'                            // 'auto' (default), 'above' or 'below'
+});
+```
+
+`anchorElement` must be an `HTMLElement` in the trigger's document. The popup is
+positioned against its bounding box and tracks its resizing; if it is
+disconnected, the trigger is used again. `placement: 'auto'` keeps the previous
+behavior: below, flipping above only when the popup does not fit below and
+there is more room above. `'above'` or `'below'` keeps the requested side while
+it has at least 160px (or the popup's full height) of room, otherwise uses the
+roomier side. The popup never overlaps the anchor; it scrolls internally when
+its side is too short. The resolved side is exposed as
+`data-dtp-placement="above|below"` on the portal wrapper. Scroll, resize and
+`ResizeObserver` notifications are coalesced into one animation frame, and
+unchanged geometry is not rewritten, so the popup does not trigger
+`ResizeObserver` loop errors.
+
 ### Date-Only Mode
 
 Use `dateOnly: true` when you want the picker to work strictly as a date picker.
@@ -380,6 +404,8 @@ This mode shows the picker when you click a button.
 | `labels`               | `object`                 | Locale-aware defaults | Override button/ARIA/toggle labels for localization.                                                                   |
 | `mode`                 | `string`                 | `'inline'`            | Picker mode: `'inline'`, `'input'`, `'button'`.                                                                        |
 | `appendTo`             | `HTMLElement \| null`    | `null`                | Mount input/button popups in this element instead of the trigger's parent; ignored in inline mode.                      |
+| `anchorElement`        | `HTMLElement \| null`    | `null`                | Portal popups only: position against this element instead of the trigger.                                              |
+| `placement`            | `string`                 | `'auto'`              | Portal popups only: `'auto'`, `'above'` or `'below'` relative to the anchor.                                            |
 | `useBootstrap`         | `boolean`                | `false`               | Enable Bootstrap style classes.                                                                                        |
 | `themeClass`           | `string \| string[]`     | `''`                  | Optional CSS preset class(es), e.g. `dtp-theme-bootstrap`, `dtp-theme-dark`.                                           |
 | `theme`                | `object \| null`         | `null`                | Mapped theme overrides (friendly keys like `primaryColor`, `dowBackgroundColor`).                                      |
