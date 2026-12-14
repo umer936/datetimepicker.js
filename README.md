@@ -557,29 +557,23 @@ We welcome contributions to improve this library! Please feel free to fork the r
 
 ## Potential Improvements
 
-- Theming options outside of none and Bootstrap (e.g. Tailwind?)
-- Improve error handling
-- TypeScript support
+- Theme presets beyond the default CSS and Bootstrap (for example Tailwind); custom colors are already possible through `themeVariables`/CSS variables
+- User-facing error handling and validation feedback (invalid typed input currently logs a console warning or is ignored rather than showing an inline message)
+- TypeScript type definitions
 - Range-picker: Either
   - 2 pickers where picking one sets the lockout for the other
   - or 1 picker where you can select a date range
     - callbacks for onRangeStart/onRangeEnd
-- Improve usage in just DatePicker cases 
 - Improve keyboard navigation
-  - Have Calendar movable by arrow keys rather than tab
-- Validation and/or error feedback
+  - Move through the calendar with arrow keys rather than Tab (days currently support Enter/Space only)
 - Mobile friendliness
 - Animations
-- Slider improvements 
-  - Should they go above the sliders?
-  - Can they be inlined to save space?
-- Add to CDN
-  - cdnjs, jsDelivr, etc.
-- Unit tests or any kind of testing
+- Slider layout options (for example placing labels above sliders or inlining them to save space; numeric readouts can already be hidden with `showSliderValues`/`showFractionSliderValues`)
+- Submit the package to cdnjs (jsDelivr already serves the npm and GitHub releases)
 
 ### Bugs and Issues
 
-- Nanoseconds doesn't change using arrow-keys... Maybe because too high resolution?
+- Nanoseconds doesn't appear to change using arrow keys in legacy mode (`fractionalDigits: null`). The likely cause is the single slider's resolution: it spans 0–999,999,999 with a step of 1, so each key press moves the value by 1 ns, which does not visibly move the thumb or change the millisecond-based `Date`. Setting `fractionalDigits` uses separate millisecond/microsecond/nanosecond sliders (0–999 each) instead.
 
 If you encounter any issues, please report them via GitHub Issues.
 
